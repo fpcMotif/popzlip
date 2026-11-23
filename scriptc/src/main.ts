@@ -1,6 +1,14 @@
-import { appendClipboard, getActionsForSelection } from "./actions.ts";
-import { CONFIG_KEYS, configPath, getConfigValue, loadConfig, saveConfig, setConfigValue } from "./config.ts";
-import { Daemon } from "./daemon.ts";
+import { appendClipboard, filterActions, getActionsForSelection } from "./actions.ts";
+import {
+  CONFIG_KEYS,
+  configPath,
+  getConfigValue,
+  loadConfig,
+  loadConfigForEdit,
+  saveConfig,
+  setConfigValue,
+} from "./config.ts";
+import { DEFAULT_GRAB_DELAY_MS, Daemon } from "./daemon.ts";
 import { runMcpServer } from "./mcp.ts";
 import { AccessibilityGrantCoordinator } from "./permission.ts";
 import {
@@ -29,7 +37,8 @@ Usage:
   popzlip config list              Print every setting
   popzlip append <text>            Append <text> to the clipboard
   popzlip actions <text>           Print the actions for <text> as JSON
-  popzlip bench-engine <n> <text>  Time the action engine over <n> runs
+  popzlip bench-engine <n> <text> [ids]
+                                   Time the action engine over <n> runs, building only comma-separated [ids]
   popzlip settings                 Open the settings window
   popzlip permissions             Check and guide Accessibility permission grant
   popzlip --version                Print the version
@@ -38,8 +47,24 @@ Options:
   --trace                          Print timing for each popup to stderr
   --exit-after <ms>                Quit the daemon after <ms> (for benchmarks)
   --press <n>                      Click popup button <n> after showing it (for tests)
+  --grab-delay <ms>                Wait <ms> after a selection before reading it (default ${DEFAULT_GRAB_DELAY_MS})
 
 Settings: ${CONFIG_KEYS.join(", ")}`);
+}
+
+function setConfig(path: string, key: string, value: string): number {
+  const cfg = loadConfigForEdit(path);
+  if (cfg === null) {
+    console.error(`Cannot parse ${path}. Fix or delete it, then set ${key} again.`);
+    return 1;
+  }
+  if (!setConfigValue(cfg, key, value)) {
+    console.error(`Unknown setting: ${key}`);
+    return 1;
+  }
+  saveConfig(path, cfg);
+  console.log(`Set ${key} = ${value}`);
+  return 0;
 }
 
 function runConfig(args: string[]): number {
@@ -67,13 +92,7 @@ function runConfig(args: string[]): number {
       console.error("Usage: popzlip config set <key> <value>");
       return 1;
     }
-    if (!setConfigValue(cfg, key, value)) {
-      console.error(`Unknown setting: ${key}`);
-      return 1;
-    }
-    saveConfig(path, cfg);
-    console.log(`Set ${key} = ${value}`);
-    return 0;
+    return setConfig(path, key, value);
   }
   console.error(`Unknown config command: ${sub}`);
   return 1;
@@ -82,9 +101,10 @@ function runConfig(args: string[]): number {
 function runBenchEngine(args: string[]): number {
   const runs = Number(args[0] ?? "100000");
   const text = args[1] ?? "https://github.com/vercel-labs/scriptc";
+  const ids = (args[2] ?? "").split(",").filter((id) => id.length > 0);
   let total = 0;
   const start = pzNowMs();
-  for (let i = 0; i < runs; i++) total += getActionsForSelection(text, true).length;
+  for (let i = 0; i < runs; i++) total += filterActions(getActionsForSelection(text, true, ids), ids).length;
   const elapsedMs = pzNowMs() - start;
   console.log(
     JSON.stringify({
@@ -158,16 +178,32 @@ interface Flags {
   trace: boolean;
   exitAfter: number;
   press: number;
+  grabDelay: number;
   rest: string[];
 }
 
+const NUMBER_FLAGS: Record<string, "exitAfter" | "press" | "grabDelay"> = {
+  "--exit-after": "exitAfter",
+  "--press": "press",
+  "--grab-delay": "grabDelay",
+};
+
 function parseFlags(argv: string[]): Flags {
-  const flags: Flags = { simulate: "", trace: false, exitAfter: 0, press: -1, rest: [] };
+  const flags: Flags = {
+    simulate: "",
+    trace: false,
+    exitAfter: 0,
+    press: -1,
+    grabDelay: DEFAULT_GRAB_DELAY_MS,
+    rest: [],
+  };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i] as string;
-    if (arg === "--trace") flags.trace = true;
-    else if (arg === "--exit-after") flags.exitAfter = Number(argv[++i] ?? "0");
-    else if (arg === "--press") flags.press = Number(argv[++i] ?? "-1");
+    const numberFlag = Object.hasOwn(NUMBER_FLAGS, arg) ? NUMBER_FLAGS[arg] : undefined;
+    if (numberFlag !== undefined) {
+      const value = argv[++i];
+      if (value !== undefined) flags[numberFlag] = Number(value);
+    } else if (arg === "--trace") flags.trace = true;
     else if (arg === "--simulate" || arg === "-s") flags.simulate = argv[++i] ?? "";
     else if (arg.startsWith("--simulate=")) flags.simulate = arg.slice("--simulate=".length);
     else flags.rest.push(arg);
@@ -220,6 +256,7 @@ function main(argv: string[]): number {
     trace: flags.trace,
     exitAfterShowMs: flags.exitAfter,
     pressIndex: flags.press,
+    grabDelayMs: flags.grabDelay,
   }).start();
   return 0;
 }

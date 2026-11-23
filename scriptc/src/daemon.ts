@@ -2,10 +2,12 @@ import { AccessibilityGrantCoordinator } from "./permission.ts";
 import { filterActions, getActionsForSelection } from "./actions.ts";
 import { type Config, popupActionIds } from "./config.ts";
 import { executeAction } from "./executor.ts";
-import { GestureTracker, KEY_DOWN, KEY_ESCAPE, MOUSE_DOWN, SCROLL } from "./gesture.ts";
+import { MonitorGate } from "./monitor-gate.ts";
 import {
   pzAppInit,
   pzAppRun,
+  pzGuidancePanelHide,
+  pzIsTrusted,
   pzMenuBarHeight,
   pzMonitorStart,
   pzNowMs,
@@ -29,42 +31,56 @@ import {
   pzStatusItemCreate,
   pzTextWidth,
 } from "./native.ts";
-import { calculatePlacement, rectContains } from "./placement.ts";
+import { calculatePlacement } from "./placement.ts";
 import { layoutPopup, type Theme, themeFor } from "./popup.ts";
+import {
+  encodeTimer,
+  SelectionSession,
+  TIMER_EXIT,
+  TIMER_GRAB,
+  TIMER_PRESS,
+  TIMER_UNMONITORED_DISMISS,
+  timerKind,
+  timerSeq,
+} from "./selection-session.ts";
 import { grabSelection, nativeGuidancePort, nativeSchedule, nativeSystem } from "./system.ts";
-import type { Action, Rect } from "./types.ts";
+import type { Action } from "./types.ts";
 
-const GRAB_DELAY_MS = 45;
-const TIMER_GRAB = 1;
-const TIMER_EXIT = 2;
-const TIMER_PRESS = 3;
+export const DEFAULT_GRAB_DELAY_MS = 45;
 const PRESS_DELAY_MS = 300;
+const UNMONITORED_DISMISS_MS = 8000;
 
 export interface DaemonOptions {
   simulateText: string;
   trace: boolean;
   exitAfterShowMs: number;
   pressIndex: number;
+  grabDelayMs: number;
 }
 
 export class Daemon {
   cfg: Config;
   theme: Theme;
   opts: DaemonOptions;
-  gesture = new GestureTracker();
+  session = new SelectionSession();
+  gate: MonitorGate;
   actions: Action[] = [];
   selectedText = "";
-  frame: Rect = { x: 0, y: 0, width: 0, height: 0 };
-  visible = false;
   pendingX = 0;
   pendingY = 0;
   mouseUpAt = 0;
-  monitorActive = false;
   grantCoordinator: AccessibilityGrantCoordinator | null = null;
   constructor(cfg: Config, opts: DaemonOptions) {
     this.cfg = cfg;
     this.theme = themeFor(cfg.theme);
     this.opts = opts;
+    this.gate = new MonitorGate({
+      isTrusted: () => pzIsTrusted(),
+      startMonitor: () =>
+        pzMonitorStart((kind: number, x: number, y: number, detail: number) => this.onEvent(kind, x, y, detail)),
+      schedule: nativeSchedule,
+      onActive: () => this.onMonitorActive(),
+    });
   }
 
   trace(message: string): void {
@@ -88,55 +104,59 @@ export class Daemon {
     if (this.opts.simulateText.length > 0) {
       this.present(this.opts.simulateText, pzScreenWidth() / 2, pzScreenHeight() / 2);
       this.trace(`startup to popup: ${(pzNowMs() - startedAt).toFixed(2)} ms`);
-    } else if (
-      pzMonitorStart((kind: number, x: number, y: number, detail: number) => this.onEvent(kind, x, y, detail))
-    ) {
-      this.monitorActive = true;
-      console.log("popzlip daemon active: listening for text selections.");
-    } else {
-      console.log("Accessibility access required. Presenting Settings and guidance HUD...");
-      pzSettingsShow();
-      this.grantCoordinator = new AccessibilityGrantCoordinator({
-        port: nativeGuidancePort,
-        schedule: nativeSchedule,
-        onGranted: () => {
-          console.log("Accessibility access granted.");
-          if (
-            !this.monitorActive &&
-            pzMonitorStart((kind: number, x: number, y: number, detail: number) => this.onEvent(kind, x, y, detail))
-          ) {
-            this.monitorActive = true;
-            console.log("popzlip daemon active: listening for text selections.");
-          }
-        },
-        onDismissed: () => {
-          this.trace("Permission guidance dismissed.");
-        },
-      });
-      this.grantCoordinator.beginGrantFlow();
+    } else if (!this.gate.ensure()) {
+      this.beginGrantFlow();
     }
-    if (this.opts.pressIndex >= 0) pzSchedule(PRESS_DELAY_MS, TIMER_PRESS);
-    if (this.opts.exitAfterShowMs > 0) pzSchedule(this.opts.exitAfterShowMs, TIMER_EXIT);
+    if (this.opts.pressIndex >= 0) pzSchedule(PRESS_DELAY_MS, encodeTimer(TIMER_PRESS, 0));
+    if (this.opts.exitAfterShowMs > 0) pzSchedule(this.opts.exitAfterShowMs, encodeTimer(TIMER_EXIT, 0));
     pzAppRun();
   }
 
+  beginGrantFlow(): void {
+    console.log("Accessibility access required. Presenting Settings and guidance HUD...");
+    pzSettingsShow();
+    this.grantCoordinator = new AccessibilityGrantCoordinator({
+      port: nativeGuidancePort,
+      schedule: nativeSchedule,
+      onGranted: () => {
+        console.log("Accessibility access granted.");
+        this.gate.ensure();
+      },
+      onDismissed: () => {
+        this.trace("Permission guidance dismissed.");
+      },
+    });
+    this.grantCoordinator.beginGrantFlow();
+  }
+
+  onMonitorActive(): void {
+    console.log("popzlip daemon active: listening for text selections.");
+    const coordinator = this.grantCoordinator;
+    if (coordinator === null) return;
+    if (coordinator.phase === "presentingGuidance") coordinator.poll();
+    else if (coordinator.phase === "dismissed") pzGuidancePanelHide();
+  }
+
   onEvent(kind: number, x: number, y: number, detail: number): void {
-    if (kind === MOUSE_DOWN && this.visible && !rectContains(this.frame, x, y)) this.dismiss();
-    else if (kind === SCROLL && this.visible) this.dismiss();
-    else if (kind === KEY_DOWN && detail === KEY_ESCAPE && this.visible) this.dismiss();
-    if (this.gesture.handle(kind, x, y, detail) === "select") {
-      this.trace(`select gesture at ${x.toFixed(0)},${y.toFixed(0)}`);
-      this.pendingX = x;
-      this.pendingY = y;
-      this.mouseUpAt = pzNowMs();
-      pzSchedule(GRAB_DELAY_MS, TIMER_GRAB);
-    }
+    const outcome = this.session.onEvent(kind, x, y, detail);
+    if (outcome.dismiss) this.dismiss();
+    if (outcome.grabSeq === null) return;
+    this.trace(`select gesture at ${x.toFixed(0)},${y.toFixed(0)}`);
+    this.pendingX = x;
+    this.pendingY = y;
+    this.mouseUpAt = pzNowMs();
+    pzSchedule(this.opts.grabDelayMs, encodeTimer(TIMER_GRAB, outcome.grabSeq));
   }
 
   onTimer(timerId: number): void {
-    if (timerId === TIMER_EXIT) process.exit(0);
-    if (timerId === TIMER_PRESS && !pzPanelPress(this.opts.pressIndex)) this.trace("no button to press");
-    if (timerId !== TIMER_GRAB) return;
+    const kind = timerKind(timerId);
+    const seq = timerSeq(timerId);
+    if (kind === TIMER_EXIT) process.exit(0);
+    if (kind === TIMER_PRESS && !(this.session.visible && pzPanelPress(this.opts.pressIndex))) {
+      this.trace("no button to press");
+    }
+    if (kind === TIMER_UNMONITORED_DISMISS && this.session.isShowing(seq) && !this.gate.active) this.dismiss();
+    if (kind !== TIMER_GRAB || !this.session.takeGrab(seq)) return;
     const grabStart = pzNowMs();
     const text = grabSelection();
     const grabMs = pzNowMs() - grabStart;
@@ -146,13 +166,13 @@ export class Daemon {
     }
     this.present(text, this.pendingX, this.pendingY);
     this.trace(
-      `grab ${grabMs.toFixed(2)} ms, mouse-up to popup ${(pzNowMs() - this.mouseUpAt).toFixed(2)} ms, rss ${(pzRssBytes() / 1048576).toFixed(1)} MB`,
+      `grab ${grabMs.toFixed(2)} ms, ${text.length} chars, mouse-up to popup ${(pzNowMs() - this.mouseUpAt).toFixed(2)} ms, rss ${(pzRssBytes() / 1048576).toFixed(1)} MB`,
     );
   }
 
   present(text: string, x: number, y: number): void {
-    const all = getActionsForSelection(text, true);
-    const shown = filterActions(all, popupActionIds(this.cfg));
+    const ids = popupActionIds(this.cfg);
+    const shown = filterActions(getActionsForSelection(text, true, ids), ids);
     if (shown.length === 0) return;
     this.selectedText = text;
     this.actions = shown;
@@ -171,8 +191,8 @@ export class Daemon {
     for (const b of layout.buttons)
       pzPanelAddButton(b.actionIndex, b.label, b.x, b.y, b.width, b.height, theme.fontSize);
     pzPanelShow();
-    this.frame = { x: placement.x, y: placement.y, width: layout.width, height: layout.height };
-    this.visible = true;
+    const showSeq = this.session.show({ x: placement.x, y: placement.y, width: layout.width, height: layout.height });
+    if (!this.gate.active) pzSchedule(UNMONITORED_DISMISS_MS, encodeTimer(TIMER_UNMONITORED_DISMISS, showSeq));
   }
 
   onClick(index: number): void {
@@ -185,6 +205,6 @@ export class Daemon {
 
   dismiss(): void {
     pzPanelHide();
-    this.visible = false;
+    this.session.hide();
   }
 }

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -121,7 +121,21 @@ export function loadConfig(path: string): Config {
   }
 }
 
+export function loadConfigForEdit(path: string): Config | null {
+  if (!existsSync(path)) return defaultConfig();
+  try {
+    const text = readFileSync(path, "utf8");
+    const parsed: unknown = JSON.parse(text);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+    return parseConfig(text);
+  } catch {
+    return null;
+  }
+}
+
 export function saveConfig(path: string, cfg: Config): void {
   mkdirSync(join(path, ".."), { recursive: true });
-  writeFileSync(path, serializeConfig(cfg));
+  const staged = `${path}.${process.pid}.tmp`;
+  writeFileSync(staged, serializeConfig(cfg));
+  renameSync(staged, path);
 }

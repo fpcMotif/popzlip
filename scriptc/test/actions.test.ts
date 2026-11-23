@@ -133,4 +133,25 @@ describe("getActionsForSelection", () => {
     expect(filterActions(all, ["notes", "append"]).map((a) => a.id)).toEqual(["notes", "append"]);
     expect(filterActions(all, []).length).toBe(all.length);
   });
+
+  test("building only wanted ids matches filtering the full list", () => {
+    const samples = ["hello world", "12 * 8", "support@pilotmoon.com", "github.com", "  ", ""];
+    const idSets = [
+      ["append", "notes", "drafts", "claude"],
+      ["word_count", "calculate", "email", "open_url", "dictionary", "paste"],
+      ["md_code", "copy", "unknown"],
+      [],
+    ];
+    for (const text of samples) {
+      for (const ids of idSets) {
+        const full = filterActions(getActionsForSelection(text, true), ids);
+        expect(filterActions(getActionsForSelection(text, true, ids), ids)).toEqual(full);
+      }
+    }
+  });
+
+  test("wanted ids skip actions that are not requested", () => {
+    const ids = getActionsForSelection("12 * 8", true, ["append", "notes"]).map((a) => a.id);
+    expect(ids).toEqual(["append", "notes"]);
+  });
 });

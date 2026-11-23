@@ -70,6 +70,10 @@ for _ in 1 2 3 4 5; do
   popup_ms+=("$("$TS_BIN" --simulate "Initial Line" --trace --exit-after 200 2>&1 | awk '/startup to popup/ {print $5}')")
 done
 engine=$("$TS_BIN" bench-engine 200000 "https://github.com/vercel-labs/scriptc")
+large_text=$(printf 'lorem ipsum dolor sit amet %.0s' {1..400})
+popup_ids="append,notes,drafts,claude"
+engine_large_all=$("$TS_BIN" bench-engine 20000 "$large_text")
+engine_large_popup=$("$TS_BIN" bench-engine 20000 "$large_text" "$popup_ids")
 
 wall() { jq -r --arg n "$2" '.results[] | select(.name == $n) | .summary.time_wall_clock' "$1"; }
 mean_ms() { wall "$1" "$2" | jq -r '"\(.mean * 1e5 | round / 100) ± \(.stddev * 1e5 | round / 100)"'; }
@@ -96,6 +100,8 @@ REPORT="$TS_DIR/bench/results.txt"
   echo
   echo "scriptc startup-to-popup (ms, 5 runs): ${popup_ms[*]}"
   echo "scriptc action engine: $engine"
+  echo "scriptc action engine, ${#large_text}-char selection, all actions: $engine_large_all"
+  echo "scriptc action engine, ${#large_text}-char selection, popup ids ($popup_ids): $engine_large_popup"
   echo
   printf '%-34s %18s %18s\n' "feature" "zig" "scriptc"
   printf '%-34s %18s %18s\n' "append CLI writes the clipboard" "no (prints only)" "yes"

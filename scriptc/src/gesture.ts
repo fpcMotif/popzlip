@@ -14,14 +14,17 @@ export class GestureTracker {
   downX = 0;
   downY = 0;
   dragEvents = 0;
+  pressed = false;
 
   handle(kind: number, x: number, y: number, detail: number): GestureResult {
     if (kind === MOUSE_DOWN) {
       this.downX = x;
       this.downY = y;
       this.dragEvents = 0;
+      this.pressed = true;
       return "press";
     }
+    if (!this.pressed) return "none";
     if (kind === MOUSE_DRAGGED) {
       this.dragEvents++;
       return "none";
@@ -31,6 +34,7 @@ export class GestureTracker {
       const dy = y - this.downY;
       const dragged = this.dragEvents >= MIN_DRAG_EVENTS && dx * dx + dy * dy >= MIN_DRAG_DISTANCE_SQ;
       this.dragEvents = 0;
+      this.pressed = false;
       return dragged || detail >= 2 ? "select" : "none";
     }
     return "none";

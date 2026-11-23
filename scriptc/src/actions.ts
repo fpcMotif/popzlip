@@ -300,36 +300,61 @@ function action(id: string, label: string, kind: Action["kind"], payload: string
   return { id, label, kind, payload };
 }
 
-export function getActionsForSelection(text: string, canPaste: boolean): Action[] {
+type FixedAction = [id: string, label: string, kind: Action["kind"]];
+
+const LEADING_ACTIONS: FixedAction[] = [
+  ["copy", "Copy", "copy"],
+  ["cut", "Cut", "cut"],
+  ["terminal", ">_", "terminal"],
+  ["append", "+", "append_clipboard"],
+  ["notes", "Notes", "notes"],
+  ["drafts", "Drafts", "drafts"],
+  ["claude", "Claude", "claude"],
+  ["search", "Search", "search"],
+];
+
+const TRANSFORM_ACTIONS: FixedAction[] = [
+  ["upper", "UPPER", "upper_case"],
+  ["lower", "lower", "lower_case"],
+  ["title", "Title", "title_case"],
+  ["md_bold", "**B**", "markdown_bold"],
+  ["md_code", "`code`", "markdown_code"],
+];
+
+function pushFixed(list: Action[], fixed: FixedAction[], want: (id: string) => boolean): void {
+  for (const [id, label, kind] of fixed) {
+    if (want(id)) list.push(action(id, label, kind, ""));
+  }
+}
+
+function pushDetected(list: Action[], trimmed: string, want: (id: string) => boolean): void {
+  if (want("open_url") && isUrl(trimmed)) list.push(action("open_url", "Open Link", "open_url", trimmed));
+  if (want("email") && isEmail(trimmed)) list.push(action("email", "Email", "email", trimmed));
+  const math = want("calculate") ? evaluateMath(trimmed) : null;
+  if (math !== null) {
+    const label = formatMathResult(math);
+    list.push(action("calculate", label, "calculate", label));
+  }
+  if (want("dictionary") && !trimmed.includes(" ") && trimmed.length <= 30) {
+    list.push(action("dictionary", "Define", "dictionary", ""));
+  }
+}
+
+export function getActionsForSelection(text: string, canPaste: boolean, wanted: string[] = []): Action[] {
+  const want = (id: string): boolean => wanted.length === 0 || wanted.includes(id);
   const list: Action[] = [];
   const trimmed = text.trim();
   if (trimmed.length > 0) {
-    list.push(action("copy", "Copy", "copy", ""));
-    list.push(action("cut", "Cut", "cut", ""));
-    list.push(action("terminal", ">_", "terminal", ""));
-    list.push(action("append", "+", "append_clipboard", ""));
-    list.push(action("notes", "Notes", "notes", ""));
-    list.push(action("drafts", "Drafts", "drafts", ""));
-    list.push(action("claude", "Claude", "claude", ""));
-    list.push(action("search", "Search", "search", ""));
-    if (isUrl(trimmed)) list.push(action("open_url", "Open Link", "open_url", trimmed));
-    if (isEmail(trimmed)) list.push(action("email", "Email", "email", trimmed));
-    const math = evaluateMath(trimmed);
-    if (math !== null) {
-      const label = formatMathResult(math);
-      list.push(action("calculate", label, "calculate", label));
+    pushFixed(list, LEADING_ACTIONS, want);
+    pushDetected(list, trimmed, want);
+    pushFixed(list, TRANSFORM_ACTIONS, want);
+    if (want("word_count")) {
+      const stats = countStats(trimmed);
+      const count = `${stats.words}w, ${stats.chars}c`;
+      list.push(action("word_count", count, "word_count", count));
     }
-    if (!trimmed.includes(" ") && trimmed.length <= 30) list.push(action("dictionary", "Define", "dictionary", ""));
-    list.push(action("upper", "UPPER", "upper_case", ""));
-    list.push(action("lower", "lower", "lower_case", ""));
-    list.push(action("title", "Title", "title_case", ""));
-    list.push(action("md_bold", "**B**", "markdown_bold", ""));
-    list.push(action("md_code", "`code`", "markdown_code", ""));
-    const stats = countStats(trimmed);
-    const count = `${stats.words}w, ${stats.chars}c`;
-    list.push(action("word_count", count, "word_count", count));
   }
-  if (canPaste) list.push(action("paste", "Paste", "paste", ""));
+  if (canPaste && want("paste")) list.push(action("paste", "Paste", "paste", ""));
   return list;
 }
 

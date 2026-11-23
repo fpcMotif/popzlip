@@ -59,6 +59,30 @@ describe("GestureTracker (same thresholds as event_tap.m)", () => {
     expect(g.handle(MOUSE_UP, 100, 100, 2)).toBe("select");
     expect(g.handle(KEY_DOWN, 0, 0, 0x35)).toBe("none");
   });
+
+  test("drags and a release without a press do not select", () => {
+    const g = new GestureTracker();
+    g.handle(MOUSE_DRAGGED, 300, 300, 0);
+    g.handle(MOUSE_DRAGGED, 340, 300, 0);
+    g.handle(MOUSE_DRAGGED, 380, 300, 0);
+    expect(g.handle(MOUSE_UP, 380, 300, 1)).toBe("none");
+    expect(g.handle(MOUSE_UP, 380, 300, 2)).toBe("none");
+  });
+
+  test("drags seen without a press do not leak into the next gesture", () => {
+    const g = new GestureTracker();
+    g.handle(MOUSE_DRAGGED, 300, 300, 0);
+    g.handle(MOUSE_DRAGGED, 340, 300, 0);
+    g.handle(MOUSE_DOWN, 100, 100, 0);
+    expect(g.handle(MOUSE_UP, 120, 100, 1)).toBe("none");
+  });
+
+  test("one press yields at most one selection", () => {
+    const g = new GestureTracker();
+    g.handle(MOUSE_DOWN, 100, 100, 0);
+    expect(g.handle(MOUSE_UP, 100, 100, 2)).toBe("select");
+    expect(g.handle(MOUSE_UP, 100, 100, 2)).toBe("none");
+  });
 });
 
 describe("layoutPopup", () => {

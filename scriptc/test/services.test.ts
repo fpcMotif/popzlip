@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getActionsForSelection } from "../src/actions.ts";
@@ -7,6 +7,7 @@ import {
   defaultConfig,
   getConfigValue,
   loadConfig,
+  loadConfigForEdit,
   parseConfig,
   popupActionIds,
   saveConfig,
@@ -69,6 +70,28 @@ describe("config", () => {
   test("ignores unknown keys and bad JSON", () => {
     expect(parseConfig('{"theme":"light","x":1}').theme).toBe("light");
     expect(loadConfig("/definitely/missing/config.json").theme).toBe("dark");
+  });
+
+  test("an edit refuses a file it cannot parse instead of resetting the other settings", () => {
+    const dir = mkdtempSync(join(tmpdir(), "popzlip-"));
+    const broken = join(dir, "broken.json");
+    writeFileSync(broken, '{"theme":"light","notes_title":"Work"');
+    expect(loadConfigForEdit(broken)).toBeNull();
+    const notAnObject = join(dir, "array.json");
+    writeFileSync(notAnObject, "[]");
+    expect(loadConfigForEdit(notAnObject)).toBeNull();
+    expect(readFileSync(broken, "utf8")).toBe('{"theme":"light","notes_title":"Work"');
+  });
+
+  test("an edit starts from defaults when no file exists and keeps the other settings when one does", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "popzlip-")), "config.json");
+    expect(loadConfigForEdit(path)?.theme).toBe("dark");
+    const cfg = defaultConfig();
+    setConfigValue(cfg, "notes_title", "Work");
+    saveConfig(path, cfg);
+    const edited = loadConfigForEdit(path);
+    expect(edited?.notesTitle).toBe("Work");
+    expect(readdirSync(join(path, ".."))).toEqual(["config.json"]);
   });
 
   test("popup shows append, notes, drafts and claude by default, and respects the enable flags", () => {
