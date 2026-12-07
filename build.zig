@@ -6,23 +6,7 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
-    const options_step = b.addOptions();
-    options_step.addOption([]const u8, "version", "0.1.0");
-    options_step.addOption(bool, "portable", false);
-
-    // Import nanoui module from nanoui-src
-    const nanoui_mod = b.createModule(.{
-        .root_source_file = .{ .cwd_relative = "/Users/martinfan/devv/nanoui-src/src/nanoui.zig" },
-        .target = target,
-        .optimize = optimize,
-        .link_libc = true,
-    });
-    nanoui_mod.addOptions("build_options", options_step);
-
-    for (frameworks) |f| {
-        nanoui_mod.linkFramework(f, .{});
-    }
-    nanoui_mod.linkSystemLibrary("objc", .{});
+    const nanoui_mod = b.dependency("nanoui", .{ .target = target, .optimize = optimize }).module("nanoui");
 
     // Main executable
     const exe = b.addExecutable(.{
@@ -65,9 +49,7 @@ pub fn build(b: *std.Build) void {
     // Run step
     const run_cmd = b.addRunArtifact(exe);
     run_cmd.step.dependOn(b.getInstallStep());
-    if (b.args) |args| {
-        run_cmd.addArgs(args);
-    }
+    run_cmd.addPassthruArgs();
     const run_step = b.step("run", "Run PopClip Zig");
     run_step.dependOn(&run_cmd.step);
 

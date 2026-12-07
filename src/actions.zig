@@ -78,10 +78,10 @@ pub fn evaluateMath(allocator: std.mem.Allocator, text: []const u8) !?f64 {
 }
 
 fn evaluateExpression(allocator: std.mem.Allocator, expr: []const u8) !f64 {
-    var values: std.ArrayListUnmanaged(f64) = .empty;
+    var values: std.ArrayList(f64) = .empty;
     defer values.deinit(allocator);
 
-    var ops: std.ArrayListUnmanaged(u8) = .empty;
+    var ops: std.ArrayList(u8) = .empty;
     defer ops.deinit(allocator);
 
     var i: usize = 0;
@@ -166,7 +166,7 @@ fn precedence(op: u8) u8 {
     };
 }
 
-fn applyOp(values: *std.ArrayListUnmanaged(f64), op: u8) !void {
+fn applyOp(values: *std.ArrayList(f64), op: u8) !void {
     if (values.items.len < 2) return MathError.SyntaxError;
     const b = values.pop().?;
     const a = values.pop().?;
@@ -243,7 +243,7 @@ pub fn appendClipboard(allocator: std.mem.Allocator, current: ?[]const u8, addit
     return allocator.dupe(u8, addition);
 }
 pub fn urlEncode(allocator: std.mem.Allocator, text: []const u8) ![]u8 {
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: std.ArrayList(u8) = .empty;
     defer out.deinit(allocator);
 
     const hex = "0123456789ABCDEF";
@@ -262,7 +262,7 @@ pub fn urlEncode(allocator: std.mem.Allocator, text: []const u8) ![]u8 {
 }
 
 pub fn escapeForAppleScript(allocator: std.mem.Allocator, text: []const u8) ![]u8 {
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: std.ArrayList(u8) = .empty;
     defer out.deinit(allocator);
 
     for (text) |c| {
@@ -384,7 +384,7 @@ pub fn getActionsForSelection(
     allocator: std.mem.Allocator,
     sel: Selection,
 ) ![]Action {
-    var list: std.ArrayListUnmanaged(Action) = .empty;
+    var list: std.ArrayList(Action) = .empty;
     errdefer list.deinit(allocator);
     const trimmed = std.mem.trim(u8, sel.text, " \t\r\n");
     if (trimmed.len > 0) {
