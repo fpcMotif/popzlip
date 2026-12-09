@@ -6,7 +6,7 @@ mkdir -p build
 clang -fobjc-arc -O2 -mmacosx-version-min=14.0 -Wall -Werror -c native/shim.m -o build/shim.o
 rm -f build/libpopzlip_shim.a
 ar rcs build/libpopzlip_shim.a build/shim.o
-scriptc build src/main.ts --ffi native/ffi.json -o build/popzlip >/dev/null
+bunx scriptc build src/main.ts --ffi native/ffi.json -o build/popzlip >/dev/null
 
 app=build/PopzlipTS.app
 rm -rf "$app"
