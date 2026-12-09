@@ -14,7 +14,20 @@ export interface Config {
   draftsTag: string;
 }
 
-export const CONFIG_KEYS = [
+type ConfigKey =
+  | "search_engine"
+  | "terminal_app"
+  | "theme"
+  | "enable_append"
+  | "enable_notes"
+  | "enable_math"
+  | "popup_actions"
+  | "notes_title"
+  | "drafts_tag";
+
+type ConfigFile = { [K in ConfigKey]?: string | number | boolean | null };
+
+export const CONFIG_KEYS: ConfigKey[] = [
   "search_engine",
   "terminal_app",
   "theme",
@@ -102,11 +115,10 @@ export function serializeConfig(cfg: Config): string {
 
 export function parseConfig(json: string): Config {
   const cfg = defaultConfig();
-  const parsed: unknown = JSON.parse(json);
-  if (typeof parsed !== "object" || parsed === null) return cfg;
-  const record = parsed as Record<string, unknown>;
+  const file = JSON.parse(json) as ConfigFile | null;
+  if (file === null) return cfg;
   for (const key of CONFIG_KEYS) {
-    const value = record[key];
+    const value = file[key];
     if (typeof value === "string") setConfigValue(cfg, key, value);
   }
   return cfg;
