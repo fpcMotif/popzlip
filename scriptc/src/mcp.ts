@@ -19,6 +19,42 @@ interface ToolSpec {
   required: string[];
 }
 
+interface PropertySchema {
+  type: string;
+}
+
+interface ToolSchema {
+  name: string;
+  description: string;
+  inputSchema: { type: string; properties: Record<string, PropertySchema>; required: string[] };
+}
+
+type JsonScalar = string | number | boolean | null;
+
+type RequestId = string | number | null;
+
+interface ToolArguments {
+  text?: JsonScalar;
+  action?: JsonScalar;
+}
+
+interface ToolCallParams {
+  name?: JsonScalar;
+  arguments?: ToolArguments | null;
+}
+
+interface McpRequest {
+  id?: RequestId;
+  method?: JsonScalar;
+  params?: ToolCallParams | null;
+}
+
+interface InitializeResult {
+  protocolVersion: string;
+  capabilities: { tools: Record<string, never> };
+  serverInfo: { name: string; version: string };
+}
+
 const TOOLS: ToolSpec[] = [
   {
     name: "popclip_get_selection",
@@ -59,8 +95,8 @@ const TOOLS: ToolSpec[] = [
   },
 ];
 
-function toolSchema(tool: ToolSpec): unknown {
-  const properties: Record<string, unknown> = {};
+function toolSchema(tool: ToolSpec): ToolSchema {
+  const properties: Record<string, PropertySchema> = {};
   for (const p of tool.properties) properties[p] = { type: "string" };
   return {
     name: tool.name,
@@ -69,8 +105,7 @@ function toolSchema(tool: ToolSpec): unknown {
   };
 }
 
-function stringArg(args: Record<string, unknown>, key: string): string {
-  const value = args[key];
+function textOf(value: JsonScalar | undefined): string {
   return typeof value === "string" ? value : "";
 }
 
@@ -81,14 +116,14 @@ function findAction(list: Action[], id: string): Action | null {
   return null;
 }
 
-export function callTool(host: McpHost, name: string, args: Record<string, unknown>): string {
+export function callTool(host: McpHost, name: string, args: ToolArguments): string {
   if (name === "popclip_get_selection") return host.currentSelection();
   if (name === "popclip_read_clipboard") return host.system.readClipboard();
   if (name === "popclip_get_stats") {
     const rssMb = (host.rssBytes() / 1048576).toFixed(2);
     return `popzlip (scriptc) running. Memory RSS: ${rssMb} MB. Uptime: ${(host.uptimeMs() / 1000).toFixed(1)} s.`;
   }
-  const text = stringArg(args, "text");
+  const text = textOf(args.text);
   if (name === "popclip_list_actions") {
     const parts: string[] = [];
     for (const a of getActionsForSelection(text, true)) parts.push(`${a.label} (id: ${a.id})`);
@@ -100,26 +135,22 @@ export function callTool(host: McpHost, name: string, args: Record<string, unkno
     return executeAction(append, text, host.config, host.system);
   }
   if (name === "popclip_trigger_action") {
-    const act = findAction(getActionsForSelection(text, true), stringArg(args, "action"));
-    if (act === null) return `Unknown action for this text: ${stringArg(args, "action")}`;
+    const act = findAction(getActionsForSelection(text, true), textOf(args.action));
+    if (act === null) return `Unknown action for this text: ${textOf(args.action)}`;
     return executeAction(act, text, host.config, host.system);
   }
   throw new Error(`Unknown tool: ${name}`);
 }
 
-function asRecord(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
-}
-
-function parseMessage(line: string): Record<string, unknown> | null {
+function parseMessage(line: string): McpRequest | null {
   try {
-    return asRecord(JSON.parse(line));
+    return JSON.parse(line) as McpRequest;
   } catch {
     return null;
   }
 }
 
-function initializeResult(): unknown {
+function initializeResult(): InitializeResult {
   return {
     protocolVersion: "2024-11-05",
     capabilities: { tools: {} },
@@ -127,11 +158,10 @@ function initializeResult(): unknown {
   };
 }
 
-function toolCallReply(host: McpHost, id: unknown, params: unknown): string {
-  const p = asRecord(params);
-  const name = typeof p["name"] === "string" ? p["name"] : "";
+function toolCallReply(host: McpHost, id: RequestId, params: ToolCallParams | null | undefined): string {
+  const name = textOf(params?.name);
   try {
-    const text = callTool(host, name, asRecord(p["arguments"]));
+    const text = callTool(host, name, params?.arguments ?? {});
     return JSON.stringify({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text }] } });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Tool failed";
@@ -144,14 +174,14 @@ export function handleRequest(host: McpHost, line: string): string | null {
   if (req === null) {
     return JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
   }
-  const id = req["id"];
-  const method = req["method"];
+  const id = req.id;
+  const method = req.method;
   if (id === undefined || typeof method !== "string") return null;
   if (method === "initialize") return JSON.stringify({ jsonrpc: "2.0", id, result: initializeResult() });
   if (method === "tools/list") {
     return JSON.stringify({ jsonrpc: "2.0", id, result: { tools: TOOLS.map((t) => toolSchema(t)) } });
   }
-  if (method === "tools/call") return toolCallReply(host, id, req["params"]);
+  if (method === "tools/call") return toolCallReply(host, id, req.params);
   return JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } });
 }
 
