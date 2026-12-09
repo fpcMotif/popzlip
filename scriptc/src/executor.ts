@@ -28,7 +28,7 @@ export interface GrabPort {
   pressCopyMenu(pid: number): number;
   pbChangeCount(): number;
   pbSnapshot(): void;
-  pbRestore(): void;
+  pbRestoreIfUnchanged(expected: number): boolean;
   readClipboard(): string;
   sleepMs(ms: number): void;
 }
@@ -44,16 +44,22 @@ export function grabSelectionWith(port: GrabPort): string {
 
   const before = port.pbChangeCount();
   if (port.pressCopyMenu(pid) !== 1) return "";
-  let copied = "";
+  const afterPress = port.pbChangeCount();
+  if (afterPress !== before) {
+    const copied = port.readClipboard();
+    port.pbRestoreIfUnchanged(afterPress);
+    return copied;
+  }
   for (let i = 0; i < COPY_POLL_TRIES; i++) {
     port.sleepMs(COPY_POLL_MS);
-    if (port.pbChangeCount() !== before) {
-      copied = port.readClipboard();
-      break;
+    const now = port.pbChangeCount();
+    if (now !== before) {
+      const copied = port.readClipboard();
+      if (copied.length > 0) port.pbRestoreIfUnchanged(now);
+      return copied;
     }
   }
-  if (copied.length > 0) port.pbRestore();
-  return copied;
+  return "";
 }
 
 export function searchUrl(template: string, text: string): string {

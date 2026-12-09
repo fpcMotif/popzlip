@@ -356,11 +356,16 @@ void pz_pb_snapshot(void) {
     g_saved_items = copies;
 }
 
-void pz_pb_restore(void) {
-    NSPasteboard *pb = [NSPasteboard generalPasteboard];
-    [pb clearContents];
-    if (g_saved_items.count > 0) [pb writeObjects:g_saved_items];
-    g_saved_items = nil;
+bool pz_pb_restore_if_unchanged(int32_t expected) {
+    @autoreleasepool {
+        NSArray<NSPasteboardItem *> *saved = g_saved_items;
+        g_saved_items = nil;
+        NSPasteboard *pb = [NSPasteboard generalPasteboard];
+        if (!saved || (int32_t)[pb changeCount] != expected) return false;
+        [pb clearContents];
+        if (saved.count > 0) [pb writeObjects:saved];
+        return true;
+    }
 }
 
 bool pz_open_url(const uint8_t *bytes, size_t len) {

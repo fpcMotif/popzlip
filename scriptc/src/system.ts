@@ -15,7 +15,7 @@ import {
   pzOpenUrl,
   pzPbChangeCount,
   pzPbRead,
-  pzPbRestore,
+  pzPbRestoreIfUnchanged,
   pzPbSnapshot,
   pzPbWrite,
   pzPressCopyMenu,
@@ -70,7 +70,7 @@ export const nativeGrabPort: GrabPort = {
   pressCopyMenu: (pid: number) => pzPressCopyMenu(pid),
   pbChangeCount: () => pzPbChangeCount(),
   pbSnapshot: () => pzPbSnapshot(),
-  pbRestore: () => pzPbRestore(),
+  pbRestoreIfUnchanged: (expected: number) => pzPbRestoreIfUnchanged(expected),
   readClipboard,
   sleepMs: (ms: number) => pzSleepMs(ms),
 };
