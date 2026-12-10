@@ -72,7 +72,8 @@ export function layoutPopup(actions: Action[], theme: Theme, measure: (label: st
   const buttonHeight = theme.height - inset * 2;
   let x = inset;
   for (let i = 0; i < actions.length; i++) {
-    const act = actions[i] as Action;
+    const act = actions[i];
+    if (act === undefined) continue;
     if (i > 0) {
       separators.push({ x, y: inset + 5, height: buttonHeight - 10 });
       x += 1;
@@ -82,10 +83,9 @@ export function layoutPopup(actions: Action[], theme: Theme, measure: (label: st
     x += width;
   }
   const width = Math.max(theme.minWidth, x + inset);
-  if (buttons.length > 0 && width > x + inset) {
-    const extra = width - (x + inset);
-    const last = buttons[buttons.length - 1] as ButtonLayout;
-    last.width += extra;
+  const last = buttons[buttons.length - 1];
+  if (last !== undefined && width > x + inset) {
+    last.width += width - (x + inset);
   }
   return { width, height: theme.height, buttons, separators };
 }

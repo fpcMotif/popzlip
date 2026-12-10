@@ -1,12 +1,9 @@
-//! actions.zig — Comprehensive PopClip actions, detectors, and executors
 const std = @import("std");
 const types = @import("types.zig");
 const Action = types.Action;
 const ActionKind = types.ActionKind;
 const ActionResult = types.ActionResult;
 const Selection = types.Selection;
-
-// MARK: - URL & Email Detection
 
 pub fn isUrl(text: []const u8) bool {
     const trimmed = std.mem.trim(u8, text, " \t\r\n");
@@ -20,12 +17,10 @@ pub fn isUrl(text: []const u8) bool {
         return true;
     }
 
-    // Check if it's a domain-like pattern (e.g. "github.com", "example.org/path")
     if (std.mem.indexOfScalar(u8, trimmed, ' ') != null) return false;
     const dot_idx = std.mem.indexOfScalar(u8, trimmed, '.') orelse return false;
     if (dot_idx == 0 or dot_idx >= trimmed.len - 2) return false;
 
-    // Check common TLDs
     const tlds = [_][]const u8{ ".com", ".org", ".net", ".io", ".dev", ".ai", ".app", ".me", ".co", ".edu", ".gov", ".cn" };
     for (tlds) |tld| {
         if (std.mem.indexOf(u8, trimmed, tld) != null) return true;
@@ -48,8 +43,6 @@ pub fn isEmail(text: []const u8) bool {
     return true;
 }
 
-// MARK: - Math Expression Evaluator
-
 pub const MathError = error{
     InvalidToken,
     MismatchedParentheses,
@@ -62,13 +55,11 @@ pub fn evaluateMath(allocator: std.mem.Allocator, text: []const u8) !?f64 {
     const trimmed = std.mem.trim(u8, text, " \t\r\n");
     if (trimmed.len == 0) return null;
 
-    // Must contain at least one math operator to qualify as math expression
     var has_operator = false;
     for (trimmed) |c| {
         if (c == '+' or c == '-' or c == '*' or c == '/' or c == '%' or c == '^') {
             has_operator = true;
         } else if (!std.ascii.isDigit(c) and c != '.' and c != '(' and c != ')' and c != ' ' and c != '\t') {
-            // Non-math character -> reject
             return null;
         }
     }
@@ -97,7 +88,6 @@ fn evaluateExpression(allocator: std.mem.Allocator, expr: []const u8) !f64 {
         if (std.ascii.isDigit(c) or (c == '.' and i + 1 < expr.len and std.ascii.isDigit(expr[i + 1])) or
             (c == '-' and expect_operand and i + 1 < expr.len and (std.ascii.isDigit(expr[i + 1]) or expr[i + 1] == '.')))
         {
-            // Parse number
             const start = i;
             if (c == '-') i += 1;
             var has_dot = false;
@@ -122,10 +112,10 @@ fn evaluateExpression(allocator: std.mem.Allocator, expr: []const u8) !f64 {
         } else if (c == ')') {
             while (ops.items.len > 0 and ops.items[ops.items.len - 1] != '(') {
                 const op = ops.pop().?;
-                try applyOp(&values, op);
+                try applyOp(allocator, &values, op);
             }
             if (ops.items.len == 0) return MathError.MismatchedParentheses;
-            _ = ops.pop(); // Pop '('
+            _ = ops.pop();
             expect_operand = false;
             i += 1;
         } else if (isOp(c)) {
@@ -133,7 +123,7 @@ fn evaluateExpression(allocator: std.mem.Allocator, expr: []const u8) !f64 {
                 const top_op = ops.items[ops.items.len - 1];
                 if (top_op == '(') break;
                 _ = ops.pop();
-                try applyOp(&values, top_op);
+                try applyOp(allocator, &values, top_op);
             }
             try ops.append(allocator, c);
             expect_operand = true;
@@ -146,7 +136,7 @@ fn evaluateExpression(allocator: std.mem.Allocator, expr: []const u8) !f64 {
     while (ops.items.len > 0) {
         const op = ops.pop().?;
         if (op == '(' or op == ')') return MathError.MismatchedParentheses;
-        try applyOp(&values, op);
+        try applyOp(allocator, &values, op);
     }
 
     if (values.items.len != 1) return MathError.SyntaxError;
@@ -166,7 +156,7 @@ fn precedence(op: u8) u8 {
     };
 }
 
-fn applyOp(values: *std.ArrayList(f64), op: u8) !void {
+fn applyOp(allocator: std.mem.Allocator, values: *std.ArrayList(f64), op: u8) !void {
     if (values.items.len < 2) return MathError.SyntaxError;
     const b = values.pop().?;
     const a = values.pop().?;
@@ -175,14 +165,12 @@ fn applyOp(values: *std.ArrayList(f64), op: u8) !void {
         '-' => a - b,
         '*' => a * b,
         '/' => if (b == 0) return MathError.DivisionByZero else a / b,
-        '%' => @mod(a, b),
+        '%' => if (b <= 0) return MathError.DivisionByZero else @mod(a, b),
         '^' => std.math.pow(f64, a, b),
         else => return MathError.InvalidToken,
     };
-    try values.append(std.heap.page_allocator, res);
+    try values.append(allocator, res);
 }
-
-// MARK: - Text Transformations
 
 pub fn toUpper(allocator: std.mem.Allocator, text: []const u8) ![]u8 {
     const res = try allocator.alloc(u8, text.len);
@@ -280,10 +268,6 @@ pub fn escapeForAppleScript(allocator: std.mem.Allocator, text: []const u8) ![]u
     return out.toOwnedSlice(allocator);
 }
 
-
-
-// MARK: - Word & Character Stats
-
 pub const TextStats = struct {
     words: usize,
     chars: usize,
@@ -311,8 +295,6 @@ pub fn countStats(text: []const u8) TextStats {
     };
 }
 
-// MARK: - Extension YAML Parser
-
 pub const YamlExtension = struct {
     name: []const u8,
     icon: ?[]const u8 = null,
@@ -322,7 +304,6 @@ pub const YamlExtension = struct {
 };
 
 pub fn parseYamlExtension(allocator: std.mem.Allocator, yaml: []const u8) !?YamlExtension {
-    // Check header: #popclip or #xpop
     const trimmed = std.mem.trim(u8, yaml, " \t\r\n");
     if (!std.mem.startsWith(u8, trimmed, "#popclip") and
         !std.mem.startsWith(u8, trimmed, "# popclip") and
@@ -378,8 +359,6 @@ pub fn parseYamlExtension(allocator: std.mem.Allocator, yaml: []const u8) !?Yaml
     return null;
 }
 
-// MARK: - Action Determination Engine
-
 pub fn getActionsForSelection(
     allocator: std.mem.Allocator,
     sel: Selection,
@@ -388,28 +367,22 @@ pub fn getActionsForSelection(
     errdefer list.deinit(allocator);
     const trimmed = std.mem.trim(u8, sel.text, " \t\r\n");
     if (trimmed.len > 0) {
-        // Standard clipboard actions
         try list.append(allocator, .{ .id = "copy", .label = "Copy", .icon = ActionKind.copy.icon(), .kind = .copy });
         try list.append(allocator, .{ .id = "cut", .label = "Cut", .icon = ActionKind.cut.icon(), .kind = .cut });
 
-        // Terminal, Append to Clipboard, and Notes actions (matching Image #1)
         try list.append(allocator, .{ .id = "terminal", .label = ">_", .icon = ActionKind.terminal.icon(), .kind = .terminal });
         try list.append(allocator, .{ .id = "append", .label = "+", .icon = ActionKind.append_clipboard.icon(), .kind = .append_clipboard });
         try list.append(allocator, .{ .id = "notes", .label = "Notes", .icon = ActionKind.notes.icon(), .kind = .notes });
 
-        // Search action
         try list.append(allocator, .{ .id = "search", .label = "Search", .icon = ActionKind.search.icon(), .kind = .search });
-        // Contextual: Open URL
         if (isUrl(trimmed)) {
             try list.append(allocator, .{ .id = "open_url", .label = "Open Link", .icon = ActionKind.open_url.icon(), .kind = .open_url, .payload = trimmed });
         }
 
-        // Contextual: Email
         if (isEmail(trimmed)) {
             try list.append(allocator, .{ .id = "email", .label = "Email", .icon = ActionKind.email.icon(), .kind = .email, .payload = trimmed });
         }
 
-        // Contextual: Math evaluation
         if (evaluateMath(allocator, trimmed) catch null) |result| {
             var buf: [64]u8 = undefined;
             const res_str = if (@round(result) == result)
@@ -421,21 +394,17 @@ pub fn getActionsForSelection(
             try list.append(allocator, .{ .id = "calculate", .label = payload, .icon = ActionKind.calculate.icon(), .kind = .calculate, .payload = payload });
         }
 
-        // Single word: Dictionary / Define
         if (std.mem.indexOfScalar(u8, trimmed, ' ') == null and trimmed.len <= 30) {
             try list.append(allocator, .{ .id = "dictionary", .label = "Define", .icon = ActionKind.dictionary.icon(), .kind = .dictionary });
         }
 
-        // Case transforms
         try list.append(allocator, .{ .id = "upper", .label = "UPPER", .icon = ActionKind.upper_case.icon(), .kind = .upper_case });
         try list.append(allocator, .{ .id = "lower", .label = "lower", .icon = ActionKind.lower_case.icon(), .kind = .lower_case });
         try list.append(allocator, .{ .id = "title", .label = "Title", .icon = ActionKind.title_case.icon(), .kind = .title_case });
 
-        // Markdown formatting
         try list.append(allocator, .{ .id = "md_bold", .label = "**B**", .icon = ActionKind.markdown_bold.icon(), .kind = .markdown_bold });
         try list.append(allocator, .{ .id = "md_code", .label = "`code`", .icon = ActionKind.markdown_code.icon(), .kind = .markdown_code });
 
-        // Word count action
         const stats = countStats(trimmed);
         var count_buf: [64]u8 = undefined;
         const count_str = std.fmt.bufPrint(&count_buf, "{d}w, {d}c", .{ stats.words, stats.chars }) catch "Count";
@@ -449,8 +418,6 @@ pub fn getActionsForSelection(
 
     return list.toOwnedSlice(allocator);
 }
-
-// MARK: - Unit Tests
 
 test "isUrl correctly identifies URLs" {
     try std.testing.expect(isUrl("https://github.com/justrach/nanoui"));
@@ -479,8 +446,9 @@ test "evaluateMath calculates expressions correctly" {
     const res3 = (try evaluateMath(allocator, "2 ^ 10")).?;
     try std.testing.expectEqual(@as(f64, 1024.0), res3);
 
-    // Non math text should return null
     try std.testing.expect((try evaluateMath(allocator, "just some text")) == null);
+    try std.testing.expect((try evaluateMath(allocator, "42")) == null);
+    try std.testing.expect((try evaluateMath(allocator, "5 % 0")) == null);
 }
 
 test "text transforms work" {

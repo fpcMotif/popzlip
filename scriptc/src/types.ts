@@ -21,8 +21,40 @@ export type ActionKind =
   | "drafts"
   | "claude";
 
+export type ActionId =
+  | "copy"
+  | "cut"
+  | "paste"
+  | "search"
+  | "open_url"
+  | "email"
+  | "dictionary"
+  | "calculate"
+  | "upper"
+  | "lower"
+  | "title"
+  | "md_bold"
+  | "md_italic"
+  | "md_code"
+  | "md_quote"
+  | "word_count"
+  | "terminal"
+  | "append"
+  | "notes"
+  | "drafts"
+  | "claude";
+
+export type ThemeName = "dark" | "light";
+
+export type EventKind = 1 | 2 | 3 | 4 | 5;
+export type CopyMenuResult = -1 | 0 | 1;
+export type GuidancePhaseCode = 0 | 1;
+export type DaemonTimerId = 1 | 2 | 3;
+
+export type ActionOutcome = { ok: true; message: string } | { ok: false; message: string };
+
 export interface Action {
-  id: string;
+  id: ActionId;
   label: string;
   kind: ActionKind;
   payload: string;
@@ -35,12 +67,14 @@ export interface Rect {
   height: number;
 }
 
-export interface ScreenBounds {
+export interface QuartzScreenBounds {
   width: number;
   height: number;
   menuBarHeight: number;
   margin: number;
 }
+
+export type ScreenBounds = QuartzScreenBounds;
 
 export interface Placement {
   x: number;

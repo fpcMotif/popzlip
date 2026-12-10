@@ -1,12 +1,14 @@
-export const MOUSE_DOWN = 1;
-export const MOUSE_DRAGGED = 2;
-export const MOUSE_UP = 3;
-export const SCROLL = 4;
-export const KEY_DOWN = 5;
+import type { EventKind } from "./types.ts";
+
+export const MOUSE_DOWN: EventKind = 1;
+export const MOUSE_DRAGGED: EventKind = 2;
+export const MOUSE_UP: EventKind = 3;
+export const SCROLL: EventKind = 4;
+export const KEY_DOWN: EventKind = 5;
 export const KEY_ESCAPE = 0x35;
 
-const MIN_DRAG_DISTANCE_SQ = 16;
-const MIN_DRAG_EVENTS = 2;
+export const MIN_DRAG_DISTANCE_SQ = 16;
+export const MIN_DRAG_EVENTS = 2;
 
 export type GestureResult = "none" | "select" | "press";
 

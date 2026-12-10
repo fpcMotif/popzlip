@@ -30,19 +30,20 @@ import {
   pzSleepMs,
 } from "./native.ts";
 import type { GuidancePort, Schedule } from "./permission.ts";
-import type { Rect } from "./types.ts";
+import type { GuidancePhaseCode, Rect } from "./types.ts";
 
 const READ_CAPACITY = 1 << 20;
+const MAX_READ_ATTEMPTS = 3;
 
 let scratch = new Uint8Array(READ_CAPACITY);
 
 function readInto(read: (out: Uint8Array) => number): string {
-  let n = read(scratch);
-  if (n < 0) {
+  for (let attempt = 0; attempt < MAX_READ_ATTEMPTS; attempt++) {
+    const n = read(scratch);
+    if (n >= 0) return n > 0 ? Buffer.from(scratch.subarray(0, n)).toString("utf8") : "";
     scratch = new Uint8Array(-n);
-    n = read(scratch);
   }
-  return n > 0 ? Buffer.from(scratch.subarray(0, n)).toString("utf8") : "";
+  return "";
 }
 
 export function readClipboard(): string {
@@ -112,7 +113,7 @@ export const nativeGuidancePort: GuidancePort = {
   showPanel: (x: number, y: number, width: number, height: number) => pzGuidancePanelShow(x, y, width, height),
   setPanelFrame: (x: number, y: number, width: number, height: number, animate: boolean) =>
     pzGuidancePanelSetFrame(x, y, width, height, animate),
-  setPanelPhase: (phase: number) => pzGuidancePanelSetPhase(phase),
+  setPanelPhase: (phase: GuidancePhaseCode) => pzGuidancePanelSetPhase(phase),
   hidePanel: () => pzGuidancePanelHide(),
   isPanelVisible: () => pzGuidancePanelVisible(),
   setDismissHandler: (handler: (actionId: number) => void) => pzSetGuidanceDismissHandler(handler),

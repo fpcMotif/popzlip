@@ -32,13 +32,14 @@ import {
 import { calculatePlacement, rectContains } from "./placement.ts";
 import { layoutPopup, type Theme, themeFor } from "./popup.ts";
 import { grabSelection, nativeGuidancePort, nativeSchedule, nativeSystem } from "./system.ts";
-import type { Action, Rect } from "./types.ts";
+import type { Action, DaemonTimerId, Rect } from "./types.ts";
+import { BYTES_PER_MIB } from "./version.ts";
 
-const GRAB_DELAY_MS = 45;
-const TIMER_GRAB = 1;
-const TIMER_EXIT = 2;
-const TIMER_PRESS = 3;
-const PRESS_DELAY_MS = 300;
+export const GRAB_DELAY_MS = 45;
+export const PRESS_DELAY_MS = 300;
+const TIMER_GRAB: DaemonTimerId = 1;
+const TIMER_EXIT: DaemonTimerId = 2;
+const TIMER_PRESS: DaemonTimerId = 3;
 
 export interface DaemonOptions {
   simulateText: string;
@@ -146,7 +147,7 @@ export class Daemon {
     }
     this.present(text, this.pendingX, this.pendingY);
     this.trace(
-      `grab ${grabMs.toFixed(2)} ms, mouse-up to popup ${(pzNowMs() - this.mouseUpAt).toFixed(2)} ms, rss ${(pzRssBytes() / 1048576).toFixed(1)} MB`,
+      `grab ${grabMs.toFixed(2)} ms, mouse-up to popup ${(pzNowMs() - this.mouseUpAt).toFixed(2)} ms, rss ${(pzRssBytes() / BYTES_PER_MIB).toFixed(1)} MB`,
     );
   }
 

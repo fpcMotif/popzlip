@@ -1,9 +1,7 @@
-//! macos.zig — Native macOS integration (Accessibility, CoreGraphics, Memory Profiling)
 const std = @import("std");
 const types = @import("types.zig");
 const Rect = types.Rect;
 
-// Mach task memory profiling
 pub const mach_port_t = u32;
 pub const kern_return_t = i32;
 pub const task_flavor_t = u32;
@@ -30,7 +28,6 @@ extern "c" fn task_info(
     task_info_outCnt: *mach_msg_type_number_t,
 ) kern_return_t;
 
-/// Returns current process Resident Set Size (RSS) in bytes.
 pub fn getProcessRssBytes() u64 {
     var info: mach_task_basic_info = undefined;
     var count: mach_msg_type_number_t = @sizeOf(mach_task_basic_info) / @sizeOf(natural_t);
@@ -41,7 +38,6 @@ pub fn getProcessRssBytes() u64 {
     return 0;
 }
 
-/// Returns current process RSS formatted in megabytes.
 pub fn getProcessRssMB() f64 {
     const bytes = getProcessRssBytes();
     return @as(f64, @floatFromInt(bytes)) / (1024.0 * 1024.0);
@@ -49,7 +45,6 @@ pub fn getProcessRssMB() f64 {
 
 extern "c" fn system(command: [*:0]const u8) c_int;
 
-// Shell and URL open helpers
 pub fn openUrl(url: []const u8) !void {
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena.deinit();
@@ -81,7 +76,6 @@ test "getProcessRssBytes reports valid memory size" {
     const rss = getProcessRssBytes();
     try std.testing.expect(rss > 0);
     const mb = getProcessRssMB();
-    // A Zig process should consume far less than 10MB
     try std.testing.expect(mb < 10.0);
     std.debug.print("\n[Zig Memory] Current RSS: {d:.2} MB\n", .{mb});
 }

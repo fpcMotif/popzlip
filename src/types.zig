@@ -1,5 +1,6 @@
-//! types.zig — Core domain types for PopClip in Zig
 const std = @import("std");
+
+pub const POPUP_HEIGHT: f64 = 28.0;
 
 pub const Rect = struct {
     x: f64 = 0,
@@ -130,5 +131,5 @@ pub const PopupPlacement = struct {
     y: f64,
     width: f64,
     height: f64,
-    arrow_below: bool, // arrow points down to selection below
+    arrow_below: bool,
 };
