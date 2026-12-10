@@ -212,6 +212,24 @@ function checkSrcOnlyToken(tokens: TsToken[], i: number, file: string, out: Lint
   checkImportExtension(tokens, i, file, out);
 }
 
+function isDotToken(tok: TsToken | undefined): boolean {
+  return tok?.text === "." || tok?.text === "?.";
+}
+
+function isCallStart(tokens: TsToken[], idx: number): boolean {
+  const open = tokens[idx];
+  return open?.text === "(" || (open?.text === "?." && tokens[idx + 1]?.text === "(");
+}
+
+function checkTestOnlyToken(tokens: TsToken[], i: number, file: string, out: LintViolation[]): void {
+  const tok = tokens[i];
+  if (tok === undefined || tok.kind !== "ident" || tok.text !== "mock") return;
+  const prop = tokens[i + 2];
+  if (!isDotToken(tokens[i + 1]) || prop?.kind !== "ident" || prop.text !== "module") return;
+  if (!isCallStart(tokens, i + 3)) return;
+  addViolation(out, file, tok.line, "forbidden 'mock.module(' in tests (use dependency-injected ports instead)");
+}
+
 export function lintTypeScriptSource(source: string, file: string, profile: LintProfile): LintViolation[] {
   const violations: LintViolation[] = [];
   const sourceLines = source.length === 0 ? [] : source.replace(/\r?\n$/, "").split(/\r?\n/);
@@ -223,6 +241,7 @@ export function lintTypeScriptSource(source: string, file: string, profile: Lint
   for (let i = 0; i < tokens.length; i++) {
     checkCommonToken(tokens, i, file, violations);
     if (profile === "src") checkSrcOnlyToken(tokens, i, file, violations);
+    else checkTestOnlyToken(tokens, i, file, violations);
   }
   if (profile === "src") analyzeFunctionMetrics(tokens, sourceLines, file, violations);
   return violations;

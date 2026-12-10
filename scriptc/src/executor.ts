@@ -37,6 +37,18 @@ export const COPY_POLL_MS = 5;
 export const COPY_POLL_TRIES = 25;
 const COPY_MENU_PRESSED: CopyMenuResult = 1;
 
+export function sanitizeNonNegativeInt(value: number | undefined, fallback: number): number {
+  const safeFallback = Number.isFinite(fallback) ? Math.max(0, Math.floor(fallback)) : 0;
+  if (value === undefined || !Number.isFinite(value)) return safeFallback;
+  return Math.max(0, Math.floor(value));
+}
+
+export function sanitizeNonNegativeMs(value: number | undefined, fallback: number): number {
+  const safeFallback = Number.isFinite(fallback) ? Math.max(0, fallback) : 0;
+  if (value === undefined || !Number.isFinite(value)) return safeFallback;
+  return Math.max(0, value);
+}
+
 export function grabSelectionWith(port: GrabPort): string {
   const pid = port.frontmostPid();
   if (pid < 0 || pid === port.selfPid()) return "";
@@ -93,14 +105,15 @@ function escapeHtml(text: string): string {
 }
 
 function notesScript(text: string, title: string): string {
+  const cleanTitle = title.trim();
   const entry = escapeForAppleScript(`<div>${escapeHtml(text)}</div>`);
-  if (title.length === 0) {
+  if (cleanTitle.length === 0) {
     return `tell application "Notes" to tell default account to make new note with properties {body:"${entry}"}`;
   }
-  const heading = escapeForAppleScript(`<h1>${escapeHtml(title)}</h1>`);
+  const heading = escapeForAppleScript(`<h1>${escapeHtml(cleanTitle)}</h1>`);
   return [
     'tell application "Notes"',
-    `  set matches to notes of default folder of default account whose name is "${escapeForAppleScript(title)}"`,
+    `  set matches to notes of default folder of default account whose name is "${escapeForAppleScript(cleanTitle)}"`,
     "  if (count of matches) is 0 then",
     `    make new note at default folder of default account with properties {body:"${heading}${entry}"}`,
     "  else",
@@ -112,7 +125,8 @@ function notesScript(text: string, title: string): string {
 }
 
 function draftsScript(text: string, tag: string): string {
-  const tags = tag.length > 0 ? `, tag list:{"${escapeForAppleScript(tag)}"}` : "";
+  const cleanTag = tag.trim();
+  const tags = cleanTag.length > 0 ? `, tag list:{"${escapeForAppleScript(cleanTag)}"}` : "";
   return `tell application "Drafts" to make new draft with properties {content:"${escapeForAppleScript(text)}", flagged:false${tags}}`;
 }
 

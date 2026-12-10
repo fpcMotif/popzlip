@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { type ContractFailure, pushFailure, readRepoText, stripCommentsOnly } from "./native-checks.ts";
 
 function parsePlistDict(xml: string): Map<string, string | boolean> {
@@ -208,6 +210,60 @@ export function checkConstantParity(repoRoot: string): ContractFailure[] {
   for (const zigTest of ["src/actions.zig", "src/placement.zig", "src/config.zig", "src/macos.zig", "src/mcp.zig"]) {
     if (!testSection.includes(`"${zigTest}"`)) {
       pushFailure(out, "constant-parity", `build.zig test step missing "${zigTest}"`, "build.zig");
+    }
+  }
+  return out;
+}
+
+const MAX_README_BYTES = 1500;
+const REQUIRED_README_COMMANDS = ["verify:contracts", "bun test test", "zig build"];
+const STALE_README_STRINGS = [
+  "popclip-zig",
+  "0.16.0",
+  "issue #16",
+  "porting-plans/harness/app-bench.ts",
+  "bun test (43)",
+  "<1ms latency",
+  "< 1 ms",
+  "5x–16x",
+  "PID 5958",
+];
+const FORBIDDEN_DEAD_ARTIFACTS = ["scriptc/bench/results.txt", "scriptc/bench/popzlip.profdata"];
+const FORBIDDEN_PROSE_FILES = ["AGENTS.md", "CLAUDE.md", ".cursorrules"];
+
+function checkReadmeContent(readme: string, out: ContractFailure[]): void {
+  const byteLen = Buffer.byteLength(readme, "utf8");
+  if (byteLen > MAX_README_BYTES) {
+    pushFailure(out, "docs-anti-drift", `README.md too large: ${byteLen} > ${MAX_README_BYTES} bytes`, "README.md");
+  }
+  for (const cmd of REQUIRED_README_COMMANDS) {
+    if (!readme.includes(cmd)) {
+      pushFailure(out, "docs-anti-drift", `README.md missing required command "${cmd}"`, "README.md");
+    }
+  }
+  for (const stale of STALE_README_STRINGS) {
+    if (readme.includes(stale)) {
+      pushFailure(out, "docs-anti-drift", `README.md contains stale string "${stale}"`, "README.md");
+    }
+  }
+}
+
+export function checkDocsAntiDrift(repoRoot: string): ContractFailure[] {
+  const out: ContractFailure[] = [];
+  const readmePath = join(repoRoot, "README.md");
+  if (!existsSync(readmePath)) {
+    pushFailure(out, "docs-anti-drift", "README.md is missing", "README.md");
+  } else {
+    checkReadmeContent(readRepoText(repoRoot, "README.md"), out);
+  }
+  for (const rel of FORBIDDEN_DEAD_ARTIFACTS) {
+    if (existsSync(join(repoRoot, rel))) {
+      pushFailure(out, "docs-anti-drift", `deleted dead artifact re-introduced: ${rel}`, rel);
+    }
+  }
+  for (const rel of FORBIDDEN_PROSE_FILES) {
+    if (existsSync(join(repoRoot, rel))) {
+      pushFailure(out, "docs-anti-drift", `unverified agent prose file present: ${rel}`, rel);
     }
   }
   return out;

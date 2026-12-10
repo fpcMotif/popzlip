@@ -7,11 +7,14 @@ import {
   checkBenchScriptText,
   checkCApiSync,
   checkConstantParity,
+  checkDocsAntiDrift,
   checkFfiSync,
   checkMetadataSync,
+  checkPopupActionToggles,
   lintTypeScriptSource,
   runAllContractChecks,
 } from "../scripts/verify-contracts.ts";
+import { CONFIG_KEYS, POPUP_ACTION_TOGGLES } from "../src/config.ts";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -41,6 +44,7 @@ describe("live repository contract checks", () => {
       "constant-parity",
       "ts-lint",
       "runtime-and-scripts",
+      "docs-anti-drift",
     ]);
     for (const c of report.checks) {
       expect(c.ok).toBe(true);
@@ -226,6 +230,25 @@ describe("TypeScript structural linter self-tests", () => {
     const badInterp = "export function interp(x: number): string { return `v=${x as unknown}`; }\n";
     expect(lintTypeScriptSource(badInterp, "interp.ts", "src").some((v) => v.message.includes("unknown"))).toBe(true);
   });
+
+  test("forbids process-global mock.module( in test profile while ignoring strings, comments, and local mock()", () => {
+    const bad = [
+      'import { mock } from "bun:test";',
+      'mock.module("../src/native.ts", () => ({}));',
+      'mock?.module("../src/system.ts", () => ({}));',
+    ].join("\n");
+    const hits = lintTypeScriptSource(bad, "bad.test.ts", "test");
+    expect(hits.filter((v) => v.message.includes("mock.module(")).length).toBe(2);
+
+    const ok = [
+      'import { mock } from "bun:test";',
+      "// Never call mock.module( in tests",
+      'const note = "mock.module(\'x\')";',
+      "const fn = mock(() => 1);",
+      "export const res = fn() + note.length;",
+    ].join("\n");
+    expect(lintTypeScriptSource(ok, "ok.test.ts", "test")).toEqual([]);
+  });
 });
 
 describe("cross-file contract check self-tests", () => {
@@ -237,6 +260,21 @@ describe("cross-file contract check self-tests", () => {
     const hits = checkBenchScriptText(stale, "scriptc/bench/run.sh");
     expect(hits.some((h) => h.message.includes("list_actions"))).toBe(true);
     expect(hits.some((h) => h.message.includes("hardcoded test count"))).toBe(true);
+  });
+
+  test("checkPopupActionToggles verifies every enable_* boolean key maps to a valid ActionId", () => {
+    expect(checkPopupActionToggles(POPUP_ACTION_TOGGLES, CONFIG_KEYS)).toEqual([]);
+
+    const missing = checkPopupActionToggles({ append: "enable_append", notes: "enable_notes" }, CONFIG_KEYS);
+    expect(missing.some((h) => h.message.includes("enable_math"))).toBe(true);
+
+    const bad = checkPopupActionToggles(
+      { nope: "enable_append", notes: "theme", calculate: "enable_math" },
+      CONFIG_KEYS,
+    );
+    expect(bad.some((h) => h.message.includes('"nope"'))).toBe(true);
+    expect(bad.some((h) => h.message.includes('POPUP_ACTION_TOGGLES["notes"]'))).toBe(true);
+    expect(bad.some((h) => h.message.includes("enable_notes"))).toBe(true);
   });
 
   test("checkFfiSync catches stray non-static pz_* symbol and native.ts type drift", () => {
@@ -295,6 +333,48 @@ describe("cross-file contract check self-tests", () => {
       const constHits = checkConstantParity(root);
       expect(constHits.some((h) => h.message.includes("GRAB_DELAY_MS"))).toBe(true);
       expect(constHits.some((h) => h.message.includes("src/mcp.zig"))).toBe(true);
+    });
+  });
+
+  test("checkDocsAntiDrift catches missing/oversized/stale README, dead artifacts, and unverified prose files", () => {
+    withTempRepoCopy([], (root) => {
+      expect(checkDocsAntiDrift(root).some((h) => h.message.includes("README.md is missing"))).toBe(true);
+    });
+
+    withTempRepoCopy(["README.md"], (root) => {
+      const badReadme = `${"x".repeat(1600)}\npopclip-zig 0.16.0 issue #16 porting-plans/harness/app-bench.ts bun test (43) <1ms latency < 1 ms 5x–16x PID 5958\n`;
+      writeFileSync(join(root, "README.md"), badReadme);
+      mkdirSync(join(root, "scriptc/bench"), { recursive: true });
+      writeFileSync(join(root, "scriptc/bench/results.txt"), "stale");
+      writeFileSync(join(root, "scriptc/bench/popzlip.profdata"), "stale");
+      writeFileSync(join(root, "AGENTS.md"), "# prose");
+      writeFileSync(join(root, "CLAUDE.md"), "# prose");
+      writeFileSync(join(root, ".cursorrules"), "prose");
+
+      const msgs = checkDocsAntiDrift(root).map((h) => h.message);
+      expect(msgs.some((m) => m.includes("too large"))).toBe(true);
+      for (const cmd of ["verify:contracts", "bun test test", "zig build"]) {
+        expect(msgs.some((m) => m.includes(`missing required command "${cmd}"`))).toBe(true);
+      }
+      const staleStrings = [
+        "popclip-zig",
+        "0.16.0",
+        "issue #16",
+        "porting-plans/harness/app-bench.ts",
+        "bun test (43)",
+        "<1ms latency",
+        "< 1 ms",
+        "5x–16x",
+        "PID 5958",
+      ];
+      for (const stale of staleStrings) {
+        expect(msgs.some((m) => m.includes(stale))).toBe(true);
+      }
+      expect(msgs.some((m) => m.includes("scriptc/bench/results.txt"))).toBe(true);
+      expect(msgs.some((m) => m.includes("scriptc/bench/popzlip.profdata"))).toBe(true);
+      expect(msgs.some((m) => m.includes("AGENTS.md"))).toBe(true);
+      expect(msgs.some((m) => m.includes("CLAUDE.md"))).toBe(true);
+      expect(msgs.some((m) => m.includes(".cursorrules"))).toBe(true);
     });
   });
 });

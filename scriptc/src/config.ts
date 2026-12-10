@@ -199,14 +199,24 @@ export function setConfigValue(cfg: Config, key: string, value: string): boolean
   return CONFIG_SPEC[key].set(cfg, value);
 }
 
+export const POPUP_ACTION_TOGGLES: Partial<Record<ActionId, ConfigKey>> = {
+  append: "enable_append",
+  notes: "enable_notes",
+  calculate: "enable_math",
+};
+
+function isPopupActionEnabled(cfg: Config, id: ActionId): boolean {
+  const toggleKey = POPUP_ACTION_TOGGLES[id];
+  if (toggleKey === undefined) return true;
+  return CONFIG_SPEC[toggleKey].get(cfg) === "true";
+}
+
 export function popupActionIds(cfg: Config): ActionId[] {
   const ids: ActionId[] = [];
   for (const raw of cfg.popupActions.split(",")) {
     const id = raw.trim();
     if (id.length === 0 || !isActionId(id)) continue;
-    if (id === "append" && !cfg.enableAppend) continue;
-    if (id === "notes" && !cfg.enableNotes) continue;
-    if (id === "calculate" && !cfg.enableMath) continue;
+    if (!isPopupActionEnabled(cfg, id)) continue;
     ids.push(id);
   }
   return ids;

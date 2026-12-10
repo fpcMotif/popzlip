@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { ACTION_IDS, ACTION_SPECS } from "../src/actions.ts";
-import { CONFIG_KEYS, CONFIG_SPEC, defaultConfig, parseConfig, setConfigValue } from "../src/config.ts";
+import { ACTION_IDS, ACTION_SPECS, isActionId } from "../src/actions.ts";
+import {
+  CONFIG_KEYS,
+  CONFIG_SPEC,
+  defaultConfig,
+  POPUP_ACTION_TOGGLES,
+  parseConfig,
+  popupActionIds,
+  setConfigValue,
+} from "../src/config.ts";
 import { encodeMailtoAddress, executeActionResult, type SystemPort } from "../src/executor.ts";
 import {
   handleRequest,
@@ -15,6 +23,7 @@ import type { Action, ActionKind } from "../src/types.ts";
 class ConfigurableSystem implements SystemPort {
   clipboard = "";
   opened: string[] = [];
+  scripts: string[] = [];
   allowOpen = true;
   allowScript = true;
   allowShell = true;
@@ -28,7 +37,8 @@ class ConfigurableSystem implements SystemPort {
     this.opened.push(url);
     return this.allowOpen;
   }
-  runAppleScript(): boolean {
+  runAppleScript(source: string): boolean {
+    this.scripts.push(source);
     return this.allowScript;
   }
   runShell(): boolean {
@@ -78,6 +88,21 @@ describe("config strict validation", () => {
     }
     expect(Object.keys(CONFIG_SPEC)).toEqual(CONFIG_KEYS);
   });
+
+  test("POPUP_ACTION_TOGGLES declaratively gates each toggled popup action", () => {
+    const keys = Object.keys(POPUP_ACTION_TOGGLES);
+    expect(keys.length).toBeGreaterThan(0);
+    for (const actionId of keys) {
+      if (!isActionId(actionId)) continue;
+      const toggleKey = POPUP_ACTION_TOGGLES[actionId];
+      if (toggleKey === undefined) continue;
+      const cfg = defaultConfig();
+      expect(setConfigValue(cfg, "popup_actions", `${actionId},claude`)).toBe(true);
+      expect(popupActionIds(cfg)).toEqual([actionId, "claude"]);
+      expect(setConfigValue(cfg, toggleKey, "false")).toBe(true);
+      expect(popupActionIds(cfg)).toEqual(["claude"]);
+    }
+  });
 });
 
 describe("executeActionResult and mailto encoding", () => {
@@ -85,6 +110,38 @@ describe("executeActionResult and mailto encoding", () => {
     expect(encodeMailtoAddress("user+tag_1-a@sub.example.com")).toBe("user+tag_1-a@sub.example.com");
     expect(encodeMailtoAddress("a@b.com?subject=hi&body=x#frag")).toBe("a@b.com%3Fsubject%3Dhi%26body%3Dx%23frag");
     expect(encodeMailtoAddress("a@b.com evil")).toBe("a@b.com%20evil");
+  });
+
+  test("trims whitespace-only notes_title and drafts_tag to empty/untagged fallbacks", () => {
+    const sys = new ConfigurableSystem();
+    const cfg = defaultConfig();
+    const notesAct: Action = { id: "notes", label: "Notes", kind: "notes", payload: "" };
+    const draftsAct: Action = { id: "drafts", label: "Drafts", kind: "drafts", payload: "" };
+
+    setConfigValue(cfg, "notes_title", "   \t\n  ");
+    expect(executeActionResult(notesAct, "hello", cfg, sys).ok).toBe(true);
+    expect(sys.scripts[0]).toBe(
+      'tell application "Notes" to tell default account to make new note with properties {body:"<div>hello</div>"}',
+    );
+    expect(sys.scripts[0]).not.toContain("whose name is");
+
+    setConfigValue(cfg, "notes_title", "  Inbox  ");
+    expect(executeActionResult(notesAct, "hello", cfg, sys).ok).toBe(true);
+    expect(sys.scripts[1]).toContain('whose name is "Inbox"');
+    expect(sys.scripts[1]).toContain("<h1>Inbox</h1>");
+
+    setConfigValue(cfg, "drafts_tag", "   \t  ");
+    expect(executeActionResult(draftsAct, "hello", cfg, sys).ok).toBe(true);
+    expect(sys.scripts[2]).toBe(
+      'tell application "Drafts" to make new draft with properties {content:"hello", flagged:false}',
+    );
+    expect(sys.scripts[2]).not.toContain("tag list:");
+
+    setConfigValue(cfg, "drafts_tag", "  inbox  ");
+    expect(executeActionResult(draftsAct, "hello", cfg, sys).ok).toBe(true);
+    expect(sys.scripts[3]).toBe(
+      'tell application "Drafts" to make new draft with properties {content:"hello", flagged:false, tag list:{"inbox"}}',
+    );
   });
 
   test("dispatches every ActionKind exhaustively and reports ok/failure outcomes", () => {

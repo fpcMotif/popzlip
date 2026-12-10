@@ -38,3 +38,28 @@ export class GestureTracker {
     return "none";
   }
 }
+
+export class GrabGenerationTracker {
+  private generation = 0;
+  private active = false;
+
+  current(): number {
+    return this.generation;
+  }
+
+  next(): number {
+    this.generation += 1;
+    this.active = true;
+    return this.generation;
+  }
+
+  invalidate(): number {
+    this.generation += 1;
+    this.active = false;
+    return this.generation;
+  }
+
+  isStale(gen: number): boolean {
+    return !this.active || gen !== this.generation;
+  }
+}

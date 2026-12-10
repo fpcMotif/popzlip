@@ -1,13 +1,16 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ACTION_IDS, ACTION_SPECS } from "../src/actions.ts";
+import { ACTION_IDS, ACTION_SPECS, isActionId } from "../src/actions.ts";
 import { CLI_COMMANDS, CLI_OPTIONS, formatUsage } from "../src/cli.ts";
 import {
   CONFIG_KEYS,
   CONFIG_SPEC,
+  type ConfigKey,
   defaultConfig,
   getConfigValue,
+  isConfigKey,
+  POPUP_ACTION_TOGGLES,
   parseConfig,
   serializeConfig,
   setConfigValue,
@@ -15,13 +18,14 @@ import {
 import { executeActionResult, type SystemPort } from "../src/executor.ts";
 import { handleRequest, type McpHost, TOOL_NAMES, TOOL_REGISTRY } from "../src/mcp.ts";
 import type { Action, ActionKind } from "../src/types.ts";
-import { checkConstantParity, checkMetadataSync } from "./metadata-checks.ts";
+import { checkConstantParity, checkDocsAntiDrift, checkMetadataSync } from "./metadata-checks.ts";
 import { checkCApiSync, checkFfiSync, type ContractFailure } from "./native-checks.ts";
 import { type LintProfile, type LintViolation, lintTypeScriptSource } from "./ts-lint.ts";
 
 export {
   checkCApiSync,
   checkConstantParity,
+  checkDocsAntiDrift,
   checkFfiSync,
   checkMetadataSync,
   type ContractFailure,
@@ -191,11 +195,42 @@ function checkCliUsageParity(out: ContractFailure[]): void {
   }
 }
 
+function isBooleanConfigKey(key: string | undefined): key is ConfigKey {
+  return key !== undefined && isConfigKey(key) && CONFIG_SPEC[key].kind === "boolean";
+}
+
+export function checkPopupActionToggles(
+  toggles: Partial<Record<string, string>>,
+  configKeys: ConfigKey[],
+): ContractFailure[] {
+  const out: ContractFailure[] = [];
+  const mappedKeys = new Set<string>();
+  for (const actionId of Object.keys(toggles)) {
+    const key = toggles[actionId];
+    if (!isActionId(actionId)) {
+      fail(out, "runtime-and-scripts", `POPUP_ACTION_TOGGLES key "${actionId}" is not a valid ActionId`);
+    }
+    if (!isBooleanConfigKey(key)) {
+      fail(out, "runtime-and-scripts", `POPUP_ACTION_TOGGLES["${actionId}"] must map to a boolean ConfigKey`);
+    } else {
+      mappedKeys.add(key);
+    }
+  }
+  for (const key of configKeys) {
+    if (!key.startsWith("enable_")) continue;
+    if (CONFIG_SPEC[key].kind === "boolean" && !mappedKeys.has(key)) {
+      fail(out, "runtime-and-scripts", `enable_* boolean config key "${key}" missing from POPUP_ACTION_TOGGLES`);
+    }
+  }
+  return out;
+}
+
 export function checkRuntimeAndScripts(repoRoot: string): ContractFailure[] {
   const out: ContractFailure[] = [];
   const mockSys = makeMockSystem();
   checkActionsExecute(mockSys, out);
   checkConfigRoundTrip(out);
+  for (const f of checkPopupActionToggles(POPUP_ACTION_TOGGLES, CONFIG_KEYS)) out.push(f);
   checkMcpParity(mockSys, out);
   checkCliUsageParity(out);
   for (const rel of ["scriptc/bench/run.sh", "scriptc/bench/pgo.sh"]) {
@@ -213,6 +248,7 @@ export function runAllContractChecks(repoRoot: string): ContractReport {
     ["constant-parity", checkConstantParity],
     ["ts-lint", checkTypeScriptLint],
     ["runtime-and-scripts", checkRuntimeAndScripts],
+    ["docs-anti-drift", checkDocsAntiDrift],
   ];
   const checks: ContractCheckResult[] = [];
   const allFailures: ContractFailure[] = [];
