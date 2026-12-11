@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { type GrabPort, grabSelectionWith } from "../src/executor.ts";
+import {
+  type GrabPort,
+  grabSelectionWith,
+  sanitizeNonNegativeInt,
+  sanitizeNonNegativeMs,
+} from "../src/executor.ts";
 
 interface Clip {
   kind: "text" | "image";
@@ -135,5 +140,35 @@ describe("clipboard probe ownership", () => {
     const pb = new FakePasteboard(text("user text")).later(15, image("screenshot"));
     expect(grabSelectionWith(pb)).toBe("");
     expect(pb.clip).toEqual(image("screenshot"));
+  });
+});
+
+describe("timing-budget sanitization helpers", () => {
+  test("sanitizeNonNegativeInt floors finite non-negative counts and rejects NaN, infinities, and negatives", () => {
+    expect(sanitizeNonNegativeInt(undefined, 25)).toBe(25);
+    expect(sanitizeNonNegativeInt(Number.NaN, 25)).toBe(25);
+    expect(sanitizeNonNegativeInt(Number.POSITIVE_INFINITY, 25)).toBe(25);
+    expect(sanitizeNonNegativeInt(Number.NEGATIVE_INFINITY, 25)).toBe(25);
+    expect(sanitizeNonNegativeInt(-5, 25)).toBe(0);
+    expect(sanitizeNonNegativeInt(-0, 25)).toBe(0);
+    expect(sanitizeNonNegativeInt(0, 25)).toBe(0);
+    expect(sanitizeNonNegativeInt(2.9, 25)).toBe(2);
+    expect(sanitizeNonNegativeInt(7, 25)).toBe(7);
+    expect(sanitizeNonNegativeInt(Number.NaN, Number.POSITIVE_INFINITY)).toBe(0);
+    expect(sanitizeNonNegativeInt(undefined, 4.8)).toBe(4);
+  });
+
+  test("sanitizeNonNegativeMs clamps negatives to 0, preserves finite fractional ms, and falls back on non-finite", () => {
+    expect(sanitizeNonNegativeMs(undefined, 5)).toBe(5);
+    expect(sanitizeNonNegativeMs(Number.NaN, 5)).toBe(5);
+    expect(sanitizeNonNegativeMs(Number.POSITIVE_INFINITY, 5)).toBe(5);
+    expect(sanitizeNonNegativeMs(Number.NEGATIVE_INFINITY, 5)).toBe(5);
+    expect(sanitizeNonNegativeMs(-5, 5)).toBe(0);
+    expect(sanitizeNonNegativeMs(-0, 5)).toBe(0);
+    expect(sanitizeNonNegativeMs(0, 5)).toBe(0);
+    expect(sanitizeNonNegativeMs(2.9, 5)).toBe(2.9);
+    expect(sanitizeNonNegativeMs(12, 5)).toBe(12);
+    expect(sanitizeNonNegativeMs(Number.NaN, Number.NaN)).toBe(0);
+    expect(sanitizeNonNegativeMs(undefined, -3)).toBe(0);
   });
 });

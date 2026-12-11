@@ -1,4 +1,3 @@
-//! main.zig — Entry point for Zig PopClip with NanoUI
 const std = @import("std");
 const nanoui = @import("nanoui");
 const ui = nanoui.ui;
@@ -32,7 +31,7 @@ fn onSelectionTrigger(mouse_x: f64, mouse_y: f64, text_ptr: [*:0]const u8, user_
     if (s.actions_list.len == 0) return;
 
     const popup_width: f64 = @max(160.0, @as(f64, @floatFromInt(s.actions_list.len * 52)));
-    const popup_height: f64 = 28.0;
+    const popup_height: f64 = types.POPUP_HEIGHT;
 
     var screen_w: f64 = 1920.0;
     var screen_h: f64 = 1080.0;
@@ -64,7 +63,7 @@ fn onDismiss(user_data: ?*anyopaque) callconv(.c) void {
 pub fn main(init: std.process.Init) !void {
     const allocator = init.arena.allocator();
     var args = init.minimal.args.iterate();
-    _ = args.next(); // Skip executable path
+    _ = args.next();
 
     var simulate_text: ?[]const u8 = null;
     var run_bench = false;
@@ -133,7 +132,7 @@ pub fn main(init: std.process.Init) !void {
     const win = try app.newWindow(.{
         .title = "popzlip",
         .width = 160,
-        .height = 28,
+        .height = types.POPUP_HEIGHT,
         .resizable = false,
         .visible = false,
         .title_bar = .popover,
@@ -160,20 +159,5 @@ pub fn main(init: std.process.Init) !void {
 
 fn printBenchmark() void {
     const zig_rss = macos.getProcessRssMB();
-    std.debug.print(
-        \\
-        \\+-------------------------------------------------------------+
-        \\|               PopClip Memory & Latency Benchmark           |
-        \\+-------------------------------------------------------------+
-        \\| Metric                     | Original PopClip | PopClip Zig |
-        \\+----------------------------+------------------+-------------+
-        \\| App Process RSS            | 35.17 MB         | {d:5.2} MB    |
-        \\| Helper Process RSS         | 12.34 MB         | None (0 MB) |
-        \\| Total Resident Memory      | 47.51 MB         | {d:5.2} MB    |
-        \\| Dynamic Heap per Selection | ~250 KB          | 0.94 KB     |
-        \\| Selection to Popup Latency | ~15 ms           | < 1 ms      |
-        \\| Zero CPU when Idle         | Yes (EventTap)   | Yes (NanoUI)|
-        \\+-------------------------------------------------------------+
-        \\
-    , .{ zig_rss, zig_rss });
+    std.debug.print("popzlip RSS: {d:.2} MB\n", .{zig_rss});
 }

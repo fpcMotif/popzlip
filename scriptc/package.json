@@ -6,6 +6,7 @@
   "scripts": {
     "build": "bash build.sh",
     "test": "bun test test",
+    "verify:contracts": "bun run scripts/verify-contracts.ts",
     "verify": "bun fmt --check && bun lint && bun check && bun test test",
     "coverage": "bunx scriptc coverage src/main.ts --ffi native/ffi.json",
     "bench": "bash bench/run.sh"

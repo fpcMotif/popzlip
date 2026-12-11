@@ -8,7 +8,6 @@ pub fn build(b: *std.Build) void {
 
     const nanoui_mod = b.dependency("nanoui", .{ .target = target, .optimize = optimize }).module("nanoui");
 
-    // Main executable
     const exe = b.addExecutable(.{
         .name = "popzlip",
         .root_module = b.createModule(.{
@@ -28,7 +27,6 @@ pub fn build(b: *std.Build) void {
     exe.root_module.addCSourceFile(.{ .file = b.path("src/event_tap.m"), .flags = &.{"-fobjc-arc"} });
     b.installArtifact(exe);
 
-    // Shared library for XCTest and C callers
     const lib = b.addLibrary(.{
         .name = "zigpopclip",
         .linkage = .dynamic,
@@ -46,23 +44,53 @@ pub fn build(b: *std.Build) void {
     lib.root_module.addCSourceFile(.{ .file = b.path("src/event_tap.m"), .flags = &.{"-fobjc-arc"} });
     b.installArtifact(lib);
 
-    // Run step
     const run_cmd = b.addRunArtifact(exe);
     run_cmd.step.dependOn(b.getInstallStep());
     run_cmd.addPassthruArgs();
     const run_step = b.step("run", "Run PopClip Zig");
     run_step.dependOn(&run_cmd.step);
 
-    // Unit tests
-    const unit_tests = b.addTest(.{
+    const test_step = b.step("test", "Run unit tests");
+
+    const pure_test_files = [_][]const u8{
+        "src/actions.zig",
+        "src/placement.zig",
+        "src/config.zig",
+    };
+    for (pure_test_files) |path| {
+        const t = b.addTest(.{
+            .root_module = b.createModule(.{
+                .root_source_file = b.path(path),
+                .target = target,
+                .optimize = optimize,
+            }),
+        });
+        const run_t = b.addRunArtifact(t);
+        test_step.dependOn(&run_t.step);
+    }
+
+    const macos_tests = b.addTest(.{
         .root_module = b.createModule(.{
-            .root_source_file = b.path("src/actions.zig"),
+            .root_source_file = b.path("src/macos.zig"),
             .target = target,
             .optimize = optimize,
+            .link_libc = true,
         }),
     });
-    const run_unit_tests = b.addRunArtifact(unit_tests);
+    const run_macos_tests = b.addRunArtifact(macos_tests);
+    test_step.dependOn(&run_macos_tests.step);
 
-    const test_step = b.step("test", "Run unit tests");
-    test_step.dependOn(&run_unit_tests.step);
+    const mcp_tests = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/mcp.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+            .imports = &.{
+                .{ .name = "nanoui", .module = nanoui_mod },
+            },
+        }),
+    });
+    const run_mcp_tests = b.addRunArtifact(mcp_tests);
+    test_step.dependOn(&run_mcp_tests.step);
 }

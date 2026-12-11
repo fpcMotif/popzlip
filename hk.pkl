@@ -15,8 +15,12 @@ steps {
     glob = "scriptc/**/*.{ts,tsx}"
     check = "cd scriptc && bun check"
   }
+  ["scriptc-contracts"] {
+    glob = "scriptc/**/*.{ts,tsx,m,h,json,plist,sh}"
+    check = "cd scriptc && bun run verify:contracts"
+  }
   ["scriptc-test"] {
-    glob = "scriptc/**/*.{ts,tsx,m,h}"
+    glob = "scriptc/**/*.{ts,tsx}"
     check = "cd scriptc && bun test test"
   }
 }

@@ -27,22 +27,22 @@ ts_size=$(stat -f %z "$TS_BIN")
 
 echo "== hyperfine: CLI startup (config get)"
 hyperfine -N --warmup 5 --runs "$RUNS" --export-json "$OUT/startup.json" \
-  -n zig "$ZIG_BIN config get search_engine" \
-  -n scriptc "$TS_BIN config get search_engine"
+  -n zig "\"$ZIG_BIN\" config get search_engine" \
+  -n scriptc "\"$TS_BIN\" config get search_engine"
 
 MCP_ZIG="$OUT/mcp-zig.jsonl"
 MCP_TS="$OUT/mcp-ts.jsonl"
 printf '%s\n' \
   '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' \
   '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
-  '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_actions","arguments":{"text":"https://github.com/vercel-labs/scriptc"}}}' \
+  '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"popclip_list_actions","arguments":{"text":"https://github.com/vercel-labs/scriptc"}}}' \
   >"$MCP_ZIG"
 cp "$MCP_ZIG" "$MCP_TS"
 
-echo "== hyperfine: MCP session (initialize, tools/list, list_actions)"
+echo "== hyperfine: MCP session (initialize, tools/list, popclip_list_actions)"
 hyperfine -N --input "$MCP_ZIG" --warmup 5 --runs "$RUNS" --export-json "$OUT/mcp.json" \
-  -n zig "$ZIG_BIN --mcp" \
-  -n scriptc "$TS_BIN --mcp"
+  -n zig "\"$ZIG_BIN\" --mcp" \
+  -n scriptc "\"$TS_BIN\" --mcp"
 
 peak_rss_kb() { /usr/bin/time -l "$@" 2>&1 >/dev/null | awk '/maximum resident set size/ {printf "%d\n", $1 / 1024}'; }
 popup_rss_kb() {
@@ -59,8 +59,8 @@ popup_rss_kb() {
 echo "== memory"
 zig_cli_rss=$(peak_rss_kb "$ZIG_BIN" config get search_engine)
 ts_cli_rss=$(peak_rss_kb "$TS_BIN" config get search_engine)
-zig_mcp_rss=$(peak_rss_kb sh -c "$ZIG_BIN --mcp < $MCP_ZIG")
-ts_mcp_rss=$(peak_rss_kb sh -c "$TS_BIN --mcp < $MCP_TS")
+zig_mcp_rss=$(peak_rss_kb sh -c '"$1" --mcp < "$2"' _ "$ZIG_BIN" "$MCP_ZIG")
+ts_mcp_rss=$(peak_rss_kb sh -c '"$1" --mcp < "$2"' _ "$TS_BIN" "$MCP_TS")
 zig_popup_rss=$(popup_rss_kb "$ZIG_BIN" --simulate "Initial Line")
 ts_popup_rss=$(popup_rss_kb "$TS_BIN" --simulate "Initial Line" --exit-after 5000)
 
@@ -76,7 +76,7 @@ mean_ms() { wall "$1" "$2" | jq -r '"\(.mean * 1e5 | round / 100) ± \(.stddev *
 min_ms() { wall "$1" "$2" | jq -r '.min * 1e5 | round / 100'; }
 minstr() { jq -r --arg n "$2" '.results[] | select(.name == $n) | .summary.instructions.mean / 1e4 | round / 100' "$1"; }
 
-REPORT="$TS_DIR/bench/results.txt"
+REPORT="$OUT/results.txt"
 {
   echo "popzlip benchmark: Zig (ReleaseFast) vs scriptc"
   echo "date: $(date '+%Y-%m-%d %H:%M')  host: $(sysctl -n machdep.cpu.brand_string)  macOS $(sw_vers -productVersion)"
@@ -96,13 +96,4 @@ REPORT="$TS_DIR/bench/results.txt"
   echo
   echo "scriptc startup-to-popup (ms, 5 runs): ${popup_ms[*]}"
   echo "scriptc action engine: $engine"
-  echo
-  printf '%-34s %18s %18s\n' "feature" "zig" "scriptc"
-  printf '%-34s %18s %18s\n' "append CLI writes the clipboard" "no (prints only)" "yes"
-  printf '%-34s %18s %18s\n' "config set persists" "no" "yes"
-  printf '%-34s %18s %18s\n' "MCP get_selection" "stub" "AX selection"
-  printf '%-34s %18s %18s\n' "MCP replies JSON-escaped" "no" "yes"
-  printf '%-34s %18s %18s\n' "search uses configured engine" "no" "yes"
-  printf '%-34s %18s %18s\n' "popup trace and test hooks" "no" "--trace --press"
-  printf '%-34s %18s %18s\n' "unit tests" "zig test" "bun test (43)"
 } | tee "$REPORT"

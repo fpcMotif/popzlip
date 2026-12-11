@@ -6,3 +6,5 @@ zig-pkg/
 .DS_Store
 *.xctest
 /tmp/
+*.app/
+*.profraw
