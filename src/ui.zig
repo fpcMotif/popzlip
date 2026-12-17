@@ -93,13 +93,7 @@ pub const PopClipState = struct {
                 self.dismiss();
             },
             .notes => {
-                var arena = std.heap.ArenaAllocator.init(self.allocator);
-                defer arena.deinit();
-                const alloc = arena.allocator();
-                const escaped = actions.escapeForAppleScript(alloc, self.selected_text) catch return;
-                const script = std.fmt.allocPrint(alloc, "tell application \"Notes\" to tell default account to make new note with properties {{body:\"{s}\"}}", .{escaped}) catch return;
-                const cmd = std.fmt.allocPrint(alloc, "osascript -e '{s}'", .{script}) catch return;
-                macos.runShellScript(cmd) catch {};
+                macos.createNote(self.selected_text) catch {};
                 self.dismiss();
             },
             .search => {

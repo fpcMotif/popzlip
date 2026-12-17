@@ -1,6 +1,7 @@
 //! macos.zig — Native macOS integration (Accessibility, CoreGraphics, Memory Profiling)
 const std = @import("std");
 const types = @import("types.zig");
+const actions = @import("actions.zig");
 const Rect = types.Rect;
 
 // Mach task memory profiling
@@ -47,34 +48,56 @@ pub fn getProcessRssMB() f64 {
     return @as(f64, @floatFromInt(bytes)) / (1024.0 * 1024.0);
 }
 
-extern "c" fn system(command: [*:0]const u8) c_int;
+extern "c" fn posix_spawn(
+    pid: *c_int,
+    path: [*:0]const u8,
+    file_actions: ?*anyopaque,
+    attrp: ?*anyopaque,
+    argv: [*:null]const ?[*:0]const u8,
+    envp: [*:null]const ?[*:0]const u8,
+) c_int;
+extern "c" fn waitpid(pid: c_int, status: ?*c_int, options: c_int) c_int;
+extern "c" fn _NSGetEnviron() *[*:null]?[*:0]u8;
 
-// Shell and URL open helpers
+fn spawnAndWait(allocator: std.mem.Allocator, argv: []const []const u8) !void {
+    const c_argv = try allocator.allocSentinel(?[*:0]const u8, argv.len, null);
+    for (argv, 0..) |arg, i| {
+        const z = try allocator.allocSentinel(u8, arg.len, 0);
+        @memcpy(z, arg);
+        c_argv[i] = z.ptr;
+    }
+    var pid: c_int = 0;
+    const rc = posix_spawn(&pid, c_argv[0].?, null, null, c_argv.ptr, _NSGetEnviron().*);
+    if (rc != 0) return error.SpawnFailed;
+    _ = waitpid(pid, null, 0);
+}
+
 pub fn openUrl(url: []const u8) !void {
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena.deinit();
     const alloc = arena.allocator();
-    const s = try std.fmt.allocPrint(alloc, "/usr/bin/open '{s}'", .{url});
-    const cmd = try alloc.dupeZ(u8, s);
-    _ = system(cmd.ptr);
+    try spawnAndWait(alloc, try actions.openArgv(alloc, url));
 }
 
 pub fn openDictionary(word: []const u8) !void {
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena.deinit();
     const alloc = arena.allocator();
-    const s = try std.fmt.allocPrint(alloc, "/usr/bin/open 'dict://{s}'", .{word});
-    const cmd = try alloc.dupeZ(u8, s);
-    _ = system(cmd.ptr);
+    try spawnAndWait(alloc, try actions.dictionaryArgv(alloc, word));
 }
 
 pub fn runShellScript(script: []const u8) !void {
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena.deinit();
     const alloc = arena.allocator();
-    const s = try std.fmt.allocPrint(alloc, "/bin/zsh -c '{s}'", .{script});
-    const cmd = try alloc.dupeZ(u8, s);
-    _ = system(cmd.ptr);
+    try spawnAndWait(alloc, try actions.terminalArgv(alloc, script));
+}
+
+pub fn createNote(text: []const u8) !void {
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    try spawnAndWait(alloc, try actions.notesArgv(alloc, text));
 }
 
 test "getProcessRssBytes reports valid memory size" {

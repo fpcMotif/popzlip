@@ -261,6 +261,55 @@ pub fn urlEncode(allocator: std.mem.Allocator, text: []const u8) ![]u8 {
     return out.toOwnedSlice(allocator);
 }
 
+pub fn formatMathResult(buf: []u8, result: f64) []const u8 {
+    if (!std.math.isFinite(result)) {
+        return std.fmt.bufPrint(buf, "= {d}", .{result}) catch "= 0";
+    }
+    if (@round(result) != result) {
+        return std.fmt.bufPrint(buf, "= {d:.4}", .{result}) catch "= 0";
+    }
+    if (result >= -9223372036854775808.0 and result < 9223372036854775808.0) {
+        return std.fmt.bufPrint(buf, "= {d}", .{@as(i64, @intFromFloat(result))}) catch "= 0";
+    }
+    return std.fmt.bufPrint(buf, "= {e}", .{result}) catch "= 0";
+}
+
+pub fn notesArgv(allocator: std.mem.Allocator, text: []const u8) ![]const []const u8 {
+    const argv = try allocator.alloc([]const u8, 9);
+    argv[0] = "/usr/bin/osascript";
+    argv[1] = "-e";
+    argv[2] = "on run argv";
+    argv[3] = "-e";
+    argv[4] = "tell application \"Notes\" to tell default account to make new note with properties {body:(item 1 of argv)}";
+    argv[5] = "-e";
+    argv[6] = "end run";
+    argv[7] = "--";
+    argv[8] = text;
+    return argv;
+}
+
+pub fn terminalArgv(allocator: std.mem.Allocator, script: []const u8) ![]const []const u8 {
+    const argv = try allocator.alloc([]const u8, 3);
+    argv[0] = "/bin/zsh";
+    argv[1] = "-c";
+    argv[2] = script;
+    return argv;
+}
+
+pub fn openArgv(allocator: std.mem.Allocator, url: []const u8) ![]const []const u8 {
+    const argv = try allocator.alloc([]const u8, 3);
+    argv[0] = "/usr/bin/open";
+    argv[1] = "--";
+    argv[2] = url;
+    return argv;
+}
+
+pub fn dictionaryArgv(allocator: std.mem.Allocator, word: []const u8) ![]const []const u8 {
+    const url = try std.fmt.allocPrint(allocator, "dict://{s}", .{word});
+    errdefer allocator.free(url);
+    return openArgv(allocator, url);
+}
+
 pub fn escapeForAppleScript(allocator: std.mem.Allocator, text: []const u8) ![]u8 {
     var out: std.ArrayListUnmanaged(u8) = .empty;
     defer out.deinit(allocator);
@@ -412,10 +461,7 @@ pub fn getActionsForSelection(
         // Contextual: Math evaluation
         if (evaluateMath(allocator, trimmed) catch null) |result| {
             var buf: [64]u8 = undefined;
-            const res_str = if (@round(result) == result)
-                std.fmt.bufPrint(&buf, "= {d}", .{@as(i64, @intFromFloat(result))}) catch "= 0"
-            else
-                std.fmt.bufPrint(&buf, "= {d:.4}", .{result}) catch "= 0";
+            const res_str = formatMathResult(&buf, result);
 
             const payload = try allocator.dupe(u8, res_str);
             try list.append(allocator, .{ .id = "calculate", .label = payload, .icon = ActionKind.calculate.icon(), .kind = .calculate, .payload = payload });
@@ -546,4 +592,109 @@ test "escapeForAppleScript escapes quotes and newlines" {
     const escaped = try escapeForAppleScript(allocator, "He said \"hello\"\nNext line");
     defer allocator.free(escaped);
     try std.testing.expectEqualStrings("He said \\\"hello\\\"\\nNext line", escaped);
+}
+
+test "formatMathResult keeps whole and decimal results unchanged" {
+    var buf: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("= 42", formatMathResult(&buf, 42.0));
+    try std.testing.expectEqualStrings("= -7", formatMathResult(&buf, -7.0));
+    try std.testing.expectEqualStrings("= 0", formatMathResult(&buf, 0.0));
+    try std.testing.expectEqualStrings("= 3.5000", formatMathResult(&buf, 3.5));
+    try std.testing.expectEqualStrings("= 9223372036854774784", formatMathResult(&buf, 9223372036854774784.0));
+    try std.testing.expectEqualStrings("= -9223372036854775808", formatMathResult(&buf, -9223372036854775808.0));
+}
+
+test "formatMathResult handles results outside the i64 range" {
+    var buf: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("= 9.223372036854776e18", formatMathResult(&buf, 9223372036854775808.0));
+    try std.testing.expectEqualStrings("= -1e30", formatMathResult(&buf, -1e30));
+    try std.testing.expectEqualStrings("= 1.7976931348623157e308", formatMathResult(&buf, std.math.floatMax(f64)));
+}
+
+test "formatMathResult handles infinite and NaN results" {
+    var buf: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("= inf", formatMathResult(&buf, std.math.inf(f64)));
+    try std.testing.expectEqualStrings("= -inf", formatMathResult(&buf, -std.math.inf(f64)));
+    try std.testing.expectEqualStrings("= nan", formatMathResult(&buf, std.math.nan(f64)));
+}
+
+test "huge sum selection yields a calculate action without crashing" {
+    const allocator = std.testing.allocator;
+    const acts = try getActionsForSelection(allocator, .{ .text = "99999999999999999999999 + 1", .can_paste = false });
+    defer {
+        for (acts) |act| if (act.kind == .calculate or act.kind == .word_count) allocator.free(act.label);
+        allocator.free(acts);
+    }
+    var found = false;
+    for (acts) |act| {
+        if (act.kind == .calculate) {
+            found = true;
+            try std.testing.expectEqualStrings("= 1e23", act.label);
+        }
+    }
+    try std.testing.expect(found);
+}
+
+const hostile_inputs = [_][]const u8{
+    "it's",
+    "say \"hi\"",
+    "back\\slash",
+    "line1\nline2",
+    "'; touch x; '",
+    "$(touch x) `touch x`",
+};
+
+test "notesArgv passes selected text as a separate osascript argument" {
+    const allocator = std.testing.allocator;
+    for (hostile_inputs) |text| {
+        const argv = try notesArgv(allocator, text);
+        defer allocator.free(argv);
+        try std.testing.expectEqualStrings("/usr/bin/osascript", argv[0]);
+        try std.testing.expectEqualStrings(text, argv[argv.len - 1]);
+        try std.testing.expectEqualStrings("--", argv[argv.len - 2]);
+        for (argv[1 .. argv.len - 1]) |arg| {
+            try std.testing.expect(std.mem.indexOf(u8, arg, text) == null);
+        }
+        try std.testing.expectEqualStrings("on run argv", argv[2]);
+        try std.testing.expect(std.mem.indexOf(u8, argv[4], "item 1 of argv") != null);
+    }
+}
+
+test "terminalArgv passes the script to zsh as one argument" {
+    const allocator = std.testing.allocator;
+    for (hostile_inputs) |text| {
+        const argv = try terminalArgv(allocator, text);
+        defer allocator.free(argv);
+        try std.testing.expectEqual(@as(usize, 3), argv.len);
+        try std.testing.expectEqualStrings("/bin/zsh", argv[0]);
+        try std.testing.expectEqualStrings("-c", argv[1]);
+        try std.testing.expectEqualStrings(text, argv[2]);
+    }
+}
+
+test "openArgv passes the url as one argument" {
+    const allocator = std.testing.allocator;
+    for (hostile_inputs) |text| {
+        const argv = try openArgv(allocator, text);
+        defer allocator.free(argv);
+        try std.testing.expectEqual(@as(usize, 3), argv.len);
+        try std.testing.expectEqualStrings("/usr/bin/open", argv[0]);
+        try std.testing.expectEqualStrings("--", argv[1]);
+        try std.testing.expectEqualStrings(text, argv[2]);
+    }
+}
+
+test "dictionaryArgv passes the word inside one dict url argument" {
+    const allocator = std.testing.allocator;
+    for (hostile_inputs) |text| {
+        const argv = try dictionaryArgv(allocator, text);
+        defer {
+            allocator.free(argv[2]);
+            allocator.free(argv);
+        }
+        try std.testing.expectEqual(@as(usize, 3), argv.len);
+        try std.testing.expectEqualStrings("/usr/bin/open", argv[0]);
+        try std.testing.expect(std.mem.startsWith(u8, argv[2], "dict://"));
+        try std.testing.expectEqualStrings(text, argv[2]["dict://".len..]);
+    }
 }
