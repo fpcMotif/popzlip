@@ -450,7 +450,48 @@ pub fn getActionsForSelection(
     return list.toOwnedSlice(allocator);
 }
 
+pub fn popupActions(sel: Selection, out: *[2]Action) []Action {
+    const trimmed = std.mem.trim(u8, sel.text, " \t\r\n");
+    if (trimmed.len == 0) return out[0..0];
+    out[0] = .{ .id = "append", .label = "+", .icon = ActionKind.append_clipboard.icon(), .kind = .append_clipboard };
+    out[1] = .{ .id = "notes", .label = "Notes", .icon = ActionKind.notes.icon(), .kind = .notes };
+    return out[0..2];
+}
+
 // MARK: - Unit Tests
+
+test "popupActions matches the kept subset of getActionsForSelection" {
+    const allocator = std.testing.allocator;
+    const inputs = [_][]const u8{ "hello", "a b c", "1+2", "https://example.com", "me@example.com", "  ", "" };
+    for (inputs) |text| {
+        const sel = Selection{ .text = text, .has_selection = text.len > 0, .can_paste = true };
+        const all = try getActionsForSelection(allocator, sel);
+        defer {
+            for (all) |act| {
+                if (act.kind == .calculate or act.kind == .word_count) allocator.free(act.payload.?);
+            }
+            allocator.free(all);
+        }
+        var expected: [2]Action = undefined;
+        var n: usize = 0;
+        for (all) |act| {
+            if (act.kind == .append_clipboard or act.kind == .notes) {
+                expected[n] = act;
+                n += 1;
+            }
+        }
+        var buf: [2]Action = undefined;
+        const got = popupActions(sel, &buf);
+        try std.testing.expectEqual(n, got.len);
+        for (got, expected[0..n]) |g, e| {
+            try std.testing.expectEqualStrings(e.id, g.id);
+            try std.testing.expectEqualStrings(e.label, g.label);
+            try std.testing.expectEqualStrings(e.icon, g.icon);
+            try std.testing.expectEqual(e.kind, g.kind);
+            try std.testing.expectEqual(e.payload, g.payload);
+        }
+    }
+}
 
 test "isUrl correctly identifies URLs" {
     try std.testing.expect(isUrl("https://github.com/justrach/nanoui"));
