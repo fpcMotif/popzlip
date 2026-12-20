@@ -11,6 +11,7 @@ pub const PopClipState = struct {
     selected_text: []const u8 = "",
     selected_buf: [4096]u8 = undefined,
     actions_list: []types.Action = &.{},
+    actions_buf: [2]types.Action = undefined,
     status_msg: ?[]const u8 = null,
     window: ?*nanoui.Window = null,
     app: ?*nanoui.App = null,
@@ -24,15 +25,7 @@ pub const PopClipState = struct {
             .has_selection = text.len > 0,
             .can_paste = true,
         };
-        const all: []types.Action = actions.getActionsForSelection(self.allocator, sel) catch &.{};
-        var kept: usize = 0;
-        for (all) |act| {
-            if (act.kind == .append_clipboard or act.kind == .notes) {
-                all[kept] = act;
-                kept += 1;
-            }
-        }
-        self.actions_list = all[0..kept];
+        self.actions_list = actions.popupActions(sel, &self.actions_buf);
     }
 
     pub fn view(s: *PopClipState, c: *ui.Context) void {
