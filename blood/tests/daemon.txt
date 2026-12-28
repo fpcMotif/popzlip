@@ -1,0 +1,27 @@
+grant
+wait 1100
+ax https://github.com/anomalyco/blood
+down 100 500
+drag
+drag
+up 200 500 1
+wait 100
+down 82 480
+drag
+drag
+up 90 480 1
+click 0
+wait 100
+copy hello & bye
+clip mine
+down 100 500
+up 100 500 2
+wait 10
+down 300 700
+wait 100
+up 300 700 1
+down 100 500
+up 100 500 2
+wait 100
+scroll
+click 1

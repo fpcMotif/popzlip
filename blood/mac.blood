@@ -1,0 +1,125 @@
+/// The Mac, through the C functions of scriptc/native/shim.m and a small event queue in native/bridge.m.
+namespace popzlip
+
+pub extern service Mac {
+    fn init() -> () = "pz_app_init"
+    fn next_event(@ptr mut out: [f64]) -> () = "pzb_next_event"
+    fn listen() -> () = "pzb_listen"
+    fn watch() -> bool = "pzb_watch"
+    fn status_item() -> () = "pz_status_item_create"
+    fn settings() -> () = "pz_settings_show"
+    fn accessibility_settings() -> bool = "pz_open_accessibility_settings"
+    fn trusted() -> bool = "pz_is_trusted"
+    fn schedule(ms: f64, id: i32) -> () = "pz_schedule"
+    fn sleep(ms: f64) -> () = "pz_sleep_ms"
+    fn rss() -> f64 = "pz_rss_bytes"
+    fn now() -> f64 = "pz_now_ms"
+    fn front_pid() -> i32 = "pz_frontmost_pid"
+    fn own_pid() -> i32 = "pz_self_pid"
+    fn selected(pid: i32, mut out: [u8]) -> i32 = "pz_ax_selected_text"
+    fn press_copy(pid: i32) -> i32 = "pz_press_copy_menu"
+    fn pb_changes() -> i32 = "pz_pb_change_count"
+    fn pb_read(mut out: [u8]) -> i32 = "pz_pb_read"
+    fn pb_write(text: [u8]) -> () = "pz_pb_write"
+    fn pb_restore() -> () = "pz_pb_restore"
+    fn open(url: [u8]) -> bool = "pz_open_url"
+    fn applescript(source: [u8]) -> bool = "pz_run_applescript"
+    fn shell(command: [u8]) -> bool = "pz_run_shell"
+    fn screen_w() -> f64 = "pz_screen_width"
+    fn screen_h() -> f64 = "pz_screen_height"
+    fn menu_bar() -> f64 = "pz_menu_bar_height"
+    fn text_width(text: [u8], size: f64, bold: bool) -> f64 = "pz_text_width"
+    fn task_start(words: [u8], env: [u8], input: [u8], folder: [u8]) -> i32 = "pzb_task_start"
+    fn task_output(id: i32, mut out: [u8]) -> i32 = "pzb_task_output"
+    fn front_app(mut out: [u8]) -> i32 = "pzb_front_app"
+    fn find(pattern: [u8], text: [u8], @ptr mut out: [f64]) -> i32 = "pzb_find"
+    fn press(key: i32, flags: i32) -> () = "pzb_press"
+    fn service(name: [u8], text: [u8]) -> bool = "pzb_service"
+    fn panel_new(radius: f64, r: f64, g: f64, b: f64, a: f64) -> () = "pz_panel_create"
+    fn panel_glass(radius: f64, dark: bool) -> () = "pzb_panel_glass"
+    fn panel_label(r: f64, g: f64, b: f64, a: f64) -> () = "pz_panel_set_label_color"
+    fn panel_clear() -> () = "pz_panel_clear"
+    fn panel_button(id: i32, label: [u8], x: f64, y: f64, w: f64, h: f64, size: f64) -> () = "pz_panel_add_button"
+    fn panel_line(x: f64, y: f64, h: f64, r: f64, g: f64, b: f64, a: f64) -> () = "pz_panel_add_separator"
+    fn panel_frame(x: f64, y: f64, w: f64, h: f64) -> () = "pz_panel_set_frame"
+    fn panel_show() -> () = "pz_panel_show"
+    fn panel_hide() -> () = "pz_panel_hide"
+    fn panel_press(id: i32) -> bool = "pz_panel_press"
+}
+
+const FIRST_READ: u64 = 16384
+
+priv fn zeros(n: u64) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(n)
+    for _ in 0..n { out.push(0) }
+    out
+}
+
+@derive(Copy) priv enum Source { Clipboard, Selection { app: i32 }, FrontApp, Task { id: i32 } }
+
+priv fn Source.read(s: Source, mut buf: Vec<u8>) -> i32 needs { Mac } {
+    match s { .Clipboard => Mac.pb_read(mut buf), .Selection { app } => Mac.selected(app, mut buf), .FrontApp => Mac.front_app(mut buf), .Task { id } => Mac.task_output(id, mut buf) }
+}
+
+/// The shim answers with a byte count, or with minus the size it needs.
+priv fn Source.text(s: Source) -> str needs { Mac } {
+    let buf = zeros(FIRST_READ)
+    let n = s.read(mut buf)
+    if n < 0 {
+        buf = zeros((0 - n).to_u64())
+        n = s.read(mut buf)
+    }
+    if n <= 0 { return "" }
+    std.text.from_utf8_lossy(buf.view_of()[0..n.to_u64()])
+}
+
+pub layer MacDesk: Desk needs { Mac } {
+    fn clipboard() -> str { Source.Clipboard.text() }
+    fn set_clipboard(text: str) { Mac.pb_write(std.bytes.of_str(text)) }
+    fn open(url: str) -> bool { Mac.open(std.bytes.of_str(url)) }
+    fn applescript(source: str) -> bool { Mac.applescript(std.bytes.of_str(source)) }
+    fn shell(command: str) -> bool { Mac.shell(std.bytes.of_str(command)) }
+}
+
+pub layer MacFront: Front needs { Mac } {
+    fn app() -> Option<i32> {
+        let pid = Mac.front_pid()
+        if pid < 0 || pid == Mac.own_pid() { .None } else { .Some(pid) }
+    }
+    fn selected_text(app: i32) -> str { Source.Selection { app }.text() }
+    fn press_copy(app: i32) -> bool { Mac.press_copy(app) == 1 }
+    fn clipboard_changes() -> i32 { Mac.pb_changes() }
+    fn restore_clipboard() { Mac.pb_restore() }
+    fn wait_ms(ms: f64) { Mac.sleep(ms) }
+}
+
+pub layer MacGauge: Gauge needs { Mac } {
+    fn memory_bytes() -> f64 { Mac.rss() }
+    fn now_ms() -> f64 { Mac.now() }
+}
+
+priv fn zero_ended(items: Vec<str>) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    for one in items { out.push_str(one.replace("\u{0}", "")); out.push_byte(0) }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+pub layer MacHost: Host needs { Mac } {
+    fn app() -> (str, str) {
+        let both = Source.FrontApp.text().split("\n")
+        (both[0].clone(), if both.len() > 1 { both[1].clone() } else { "" })
+    }
+    fn find(pattern: str, text: str) -> Found {
+        let at: Vec<f64> = [0.0, 0.0]
+        match Mac.find(std.bytes.of_str(pattern), std.bytes.of_str(text), mut at) {
+            1 => .At { from: at[0].to_u64(), to: at[1].to_u64() }, 0 => .No, _ => .BadPattern
+        }
+    }
+    fn start(words: Vec<str>, env: Vec<str>, input: str, folder: str) -> Option<i32> {
+        let id = Mac.task_start(zero_ended(words), zero_ended(env), std.bytes.of_str(input), std.bytes.of_str(folder))
+        if id > 0 { .Some(id) } else { .None }
+    }
+    fn output(id: i32) -> str { Source.Task { id }.text() }
+    fn press(key: i32, flags: i32) { Mac.press(key, flags) }
+    fn service(name: str, text: str) -> bool { Mac.service(std.bytes.of_str(name), std.bytes.of_str(text)) }
+}

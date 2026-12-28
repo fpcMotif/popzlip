@@ -1,0 +1,107 @@
+/// What the buttons do, and how a selection is read. Every effect goes through a service, so tests swap the Mac out.
+namespace popzlip
+
+pub service Desk {
+    fn clipboard() -> str;
+    fn set_clipboard(text: str);
+    fn open(url: str) -> bool;
+    fn applescript(source: str) -> bool;
+    fn shell(command: str) -> bool;
+}
+
+pub service Front {
+    /// The app in front, or nothing when it is popzlip itself or a screenshot is being taken.
+    fn app() -> Option<i32>;
+    fn selected_text(app: i32) -> str;
+    /// Saves the clipboard and presses Copy. False when Copy is not available.
+    fn press_copy(app: i32) -> bool;
+    fn clipboard_changes() -> i32;
+    fn restore_clipboard();
+    fn wait_ms(ms: f64);
+}
+
+const COPY_POLL_MS: f64 = 5.0
+const COPY_POLLS: u64 = 25
+
+pub fn accessibility_text() -> str needs { Front } { if Front.app() is .Some(app) { Front.selected_text(app) } else { "" } }
+
+/// Asks the app for its selection. Apps that do not answer get a Copy, and the clipboard is put back.
+pub fn read_selection() -> str needs { Front, Desk } {
+    let .Some(app) = Front.app() else { return "" }
+    let direct = Front.selected_text(app)
+    if !direct.is_empty() { return direct }
+    let before = Front.clipboard_changes()
+    if !Front.press_copy(app) { return "" }
+    for _ in 0..COPY_POLLS {
+        Front.wait_ms(COPY_POLL_MS)
+        if Front.clipboard_changes() == before { continue }
+        let copied = Desk.clipboard()
+        if !copied.is_empty() { Front.restore_clipboard() }
+        return copied
+    }
+    ""
+}
+
+pub fn search_url(template: str, text: str) -> str {
+    let query = url_encode(text)
+    if template.contains("{query}") { template.replace("{query}", query) } else { "$template$query" }
+}
+
+priv fn html(text: str) -> str {
+    text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br>")
+}
+
+pub fn notes_script(text: str, title: str) -> str {
+    let entry = applescript_escape("<div>${html(text)}</div>")
+    if title.is_empty() {
+        return "tell application \"Notes\" to tell default account to make new note with properties {body:\"$entry\"}"
+    }
+    let heading = applescript_escape("<h1>${html(title)}</h1>")
+    std.text.join([
+        "tell application \"Notes\""
+        "  set matches to notes of default folder of default account whose name is \"${applescript_escape(title)}\""
+        "  if (count of matches) is 0 then"
+        "    make new note at default folder of default account with properties {body:\"$heading$entry\"}"
+        "  else"
+        "    set inbox to item 1 of matches"
+        "    set body of inbox to (body of inbox) & \"$entry\""
+        "  end if"
+        "end tell"
+    ], "\n")
+}
+
+pub fn drafts_script(text: str, tag: str) -> str {
+    let tags = if tag.is_empty() { "" } else { ", tag list:{\"${applescript_escape(tag)}\"}" }
+    "tell application \"Drafts\" to make new draft with properties {content:\"${applescript_escape(text)}\", flagged:false$tags}"
+}
+
+priv fn say(ok: bool, yes: str, no: str) -> str { if ok { yes.clone() } else { no.clone() } }
+
+priv fn put(text: str) -> str needs { Desk } { Desk.set_clipboard(text); text.clone() }
+
+/// Runs one action and says what happened.
+pub fn run(act: Action, text: str, c: Config) -> str needs { Desk } {
+    match act.kind {
+        .Copy | .Cut => { Desk.set_clipboard(text); "Copied to clipboard." }
+        .Append => { Desk.set_clipboard(append_text(Desk.clipboard(), text)); "Appended to clipboard." }
+        .Calculate => put(act.payload)
+        .Search => say(Desk.open(search_url(c.search_engine, text)), "Opened the search.", "Could not open the search.")
+        .OpenUrl => {
+            let target = if act.payload.is_empty() { trimmed(text).to_owned() } else { act.payload.clone() }
+            let url = if target.contains("://") { target } else { "https://$target" }
+            say(Desk.open(url), "Opened the link.", "Could not open the link.")
+        }
+        .Email => say(Desk.open("mailto:${trimmed(text)}"), "Opened a new email.", "Could not open Mail.")
+        .Dictionary => say(Desk.open("dict://${url_encode(trimmed(text).to_owned())}"), "Opened Dictionary.", "Could not open Dictionary.")
+        .Claude => say(Desk.open("claude://claude.ai/new?q=${url_encode(text)}"), "Opened Claude.", "Could not open Claude.")
+        .Notes => say(Desk.applescript(notes_script(text, c.notes_title)), "Saved to Notes.", "Notes did not accept the text.")
+        .Drafts => say(Desk.applescript(drafts_script(text, c.drafts_tag)), "Saved to Drafts.", "Drafts did not accept the text.")
+        .Terminal => say(Desk.shell(text), "Started the command.", "Could not start the command.")
+        .Upper => put(std.text.ascii_upper_str(text))
+        .Lower => put(std.text.ascii_lower_str(text))
+        .Title => put(title_case(text))
+        .Bold => put("**$text**")
+        .Code => put("`$text`")
+        .Paste | .WordCount => "No change."
+    }
+}

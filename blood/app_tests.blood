@@ -1,0 +1,164 @@
+/// The rules of scriptc's own tests, on a pretend desk whose memory is a few files in MemFs.
+namespace popzlip
+
+fn note(name: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text("/$name") ?? "" }
+fn keep(name: str, text: str) needs { std.sys.Fs } { try { std.sys.write_text("/$name", text)? } catch { std.sys.IoError { .. } => assert false } }
+fn count(name: str) -> u64 needs { std.sys.Fs } { std.num.parse_u64(note(name)) ?? 0 }
+fn add(name: str, n: u64) needs { std.sys.Fs } { keep(name, "${count(name) + n}") }
+
+layer TestDesk: Desk needs { std.sys.Fs } {
+    fn clipboard() -> str { note("clipboard") }
+    fn set_clipboard(text: str) { keep("clipboard", text) }
+    fn open(url: str) -> bool { keep("opened", url); true }
+    fn applescript(source: str) -> bool { keep("script", source); true }
+    fn shell(command: str) -> bool { keep("shell", command); true }
+}
+
+/// Copy puts "copied" on the clipboard after "delay" milliseconds, when "delay" is set.
+layer TestFront: Front needs { std.sys.Fs } {
+    fn app() -> Option<i32> { if note("front") == "self" { .None } else { .Some(7) } }
+    fn selected_text(_app: i32) -> str { note("selected") }
+    fn press_copy(_app: i32) -> bool { add("presses", 1); keep("saved", note("clipboard")); note("delay") != "" }
+    fn clipboard_changes() -> i32 { count("changes").to_i32() }
+    fn restore_clipboard() { add("restores", 1); keep("clipboard", note("saved")) }
+    fn wait_ms(_ms: f64) {
+        add("waited", 5)
+        if count("waited") == count("delay") { add("changes", 1); keep("clipboard", note("copied")) }
+    }
+}
+
+layer TestGauge: Gauge { fn memory_bytes() -> f64 { 8388608.0 } fn now_ms() -> f64 { 2500.0 } }
+
+fn act(text: str, id: str, c: Config) -> str needs { Desk } { if find_action(text, id) is .Some(a) { run(a, text, c) } else { "missing" } }
+fn ids(list: Vec<Action>) -> str { std.text.join([a.id.clone() for a in list], " ") }
+
+test "links and emails" {
+    for t in ["https://github.com/justrach/nanoui", "www.google.com", "pilotmoon.com/popclip", " x.co\n"] { assert is_url(t) }
+    for t in ["hello world", "just plain text", ".com", "a.b"] { assert !is_url(t) }
+    assert is_email("support@pilotmoon.com") && !is_email("invalid@domain") && !is_email("not an email")
+}
+test "math" {
+    let cases: Vec<(str, f64)> = [
+        ("12 + 34 * 2", 80.0), ("(100 - 20) / 4", 20.0), ("2 ^ 10", 1024.0), ("-3 + 5", 2.0), (".5 * 4", 2.0), ("-7 % 3", 2.0)
+    ]
+    for (text, want) in cases { assert evaluate(text) == .Some(want) }
+    for text in ["just some text", "1 / 0", "(1 + 2", "1 + 2)", "1 +", "42", "", "1.2.3 + 1"] { assert evaluate(text).is_none() }
+}
+test "results read like JavaScript numbers" {
+    let cases: Vec<(f64, str)> = [
+        (96.0, "= 96"), (10.0 / 3.0, "= 3.3333"), (-0.0, "= 0"), (1e20, "= 100000000000000000000"), (1e21, "= 1e+21")
+        (-1.5e300, "= -1.5e+300"), (123456789012345680000.0, "= 123456789012345680000"), (-120.0, "= -120")
+    ]
+    for (x, want) in cases { assert result_text(x) == want }
+}
+test "only ASCII letters change case" {
+    assert title_case("hello world, café ™ über") == "Hello World, Café ™ üBer"
+    assert std.text.ascii_upper_str("café ™") == "CAFé ™"
+}
+test "text for links and scripts is escaped" {
+    assert url_encode("The trademark symbol (™)") == "The+trademark+symbol+%28%E2%84%A2%29"
+    assert applescript_escape("He said \"hello\"\nC:\\") == "He said \\\"hello\\\"\\nC:\\\\"
+}
+test "actions follow the text" {
+    assert ids(actions_for("   ", true, [])) == "paste"
+    assert actions_for("", false, []).is_empty()
+    assert ids(actions_for("github.com", false, [])) == "copy cut terminal append notes drafts claude search open_url dictionary upper lower title md_bold md_code word_count"
+    let wanted: Vec<str> = ["notes", "append", "nope"]
+    assert ids(in_order(actions_for("12 * 8", true, wanted), wanted)) == "notes append"
+}
+test "the popup's buttons sit side by side and fill the minimum width" {
+    let two = layout([8.0, 40.0])
+    assert two.buttons == [Rect { x: 3.0, y: 3.0, w: 30.0, h: 24.0 }, Rect { x: 34.0, y: 3.0, w: 62.0, h: 24.0 }]
+    assert two.width == 99.0 && two.lines.len() == 1
+    let one = layout([8.0])
+    assert one.width == 72.0 && one.buttons[0].w == 66.0
+}
+fn at(x: f64, y: f64, w: f64) -> Rect {
+    place(Rect { x, y, w, h: 20.0 }, 200.0, 40.0, Screen { w: 1000.0, h: 800.0, menu_bar: 30.0, margin: 10.0 })
+}
+test "the popup stays on the screen" {
+    assert at(400.0, 300.0, 100.0) == Rect { x: 350.0, y: 252.0, w: 200.0, h: 40.0 }
+    assert at(5.0, 300.0, 20.0).x == 10.0 && at(980.0, 300.0, 20.0).x == 790.0
+    assert at(400.0, 35.0, 100.0).y == 63.0
+}
+test "settings survive a save, and a broken file is never written over" {
+    provide { std.sys.MemFs } {
+        assert load("/c/config.json")? == Config {}
+        let c = Config {}
+        c.set(.NotesTitle, "Work \"1\"")
+        c.set(.EnableNotes, "false")
+        save("/c/config.json", c)?
+        assert load("/c/config.json")? == c
+        assert c.popup_ids() == ["append", "drafts", "claude"]
+        assert std.sys.Fs.list("/c")?.len() == 1
+        for text in ["{\"theme\":\"light\"", "[]", "7"] {
+            std.sys.write_text("/c/config.json", text)?
+            assert (try load("/c/config.json")).err() == .Some(Unusable.Unparseable)
+        }
+        assert Config.from_json("{\"theme\":\"light\",\"x\":1,\"drafts_tag\":5}")?.theme == "light"
+    }
+}
+test "buttons do what they say" {
+    provide { std.sys.MemFs, TestDesk } {
+        let c = Config {}
+        keep("clipboard", "Initial Line")
+        let _ = act("Appended Line (™)", "append", c)
+        assert note("clipboard") == "Initial Line\nAppended Line (™)"
+        assert act("12 * 8", "calculate", c) == "= 96" && note("clipboard") == "= 96"
+        let _ = act("hello world!", "claude", c)
+        assert note("opened") == "claude://claude.ai/new?q=hello+world%21"
+        let _ = act("github.com", "open_url", c)
+        assert note("opened") == "https://github.com"
+        c.set(.SearchEngine, "https://kagi.com/search?q={query}")
+        let _ = act("zig vs ts", "search", c)
+        assert note("opened") == "https://kagi.com/search?q=zig+vs+ts"
+        let _ = act("a <b> & \"c\"\nd", "notes", c)
+        assert note("script").contains("<div>a &lt;b&gt; &amp; \\\"c\\\"<br>d</div>")
+        assert note("script").contains("whose name is \"Popzlip Inbox\"") && !note("script").contains("activate")
+        let _ = act("say \"hi\"", "drafts", c)
+        assert note("script") == "tell application \"Drafts\" to make new draft with properties {content:\"say \\\"hi\\\"\", flagged:false, tag list:{\"popzlip\"}}"
+    }
+}
+test "a selection the app gives directly leaves the clipboard alone" {
+    provide { std.sys.MemFs, TestDesk, TestFront } {
+        keep("selected", "direct")
+        assert read_selection() == "direct" && count("presses") == 0
+        keep("front", "self")
+        assert read_selection() == ""
+    }
+}
+test "a slow copy is read and the clipboard is put back" {
+    provide { std.sys.MemFs, TestDesk, TestFront } {
+        keep("clipboard", "mine")
+        keep("copied", "web text")
+        keep("delay", "110")
+        assert read_selection() == "web text"
+        assert note("clipboard") == "mine" && count("restores") == 1
+    }
+}
+test "a copy without text is not followed by a restore" {
+    provide { std.sys.MemFs, TestDesk, TestFront } {
+        keep("delay", "15")
+        assert read_selection() == "" && count("restores") == 0
+    }
+}
+test "nothing is waited for when Copy is off, and never more than 125 ms" {
+    provide { std.sys.MemFs, TestDesk, TestFront } {
+        assert read_selection() == "" && count("waited") == 0
+        keep("delay", "500")
+        assert read_selection() == "" && count("waited") == 125
+    }
+}
+test "MCP answers one line at a time" {
+    provide { std.sys.MemFs, TestDesk, TestFront, TestGauge, std.sys.Stdio.Capture } {
+        keep("selected", "say \"hi\"\n\tbye")
+        std.sys.Stdio.Capture.feed_text("{\"id\":1,\"method\":\"initialize\"}\n\n{oops\n{\"method\":\"notifications/initialized\"}\r\n{\"id\":\"a\",\"method\":\"tools/call\",\"params\":{\"name\":\"popclip_get_selection\"}}\n{\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"nope\"}}\n{\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"popclip_get_stats\"}}")
+        serve(Config {})?
+        let lines = std.sys.Stdio.Capture.stdout_text()?.trim().split("\n")
+        assert lines.len() == 5
+        assert lines[0].contains("\"name\":\"popzlip-blood-mcp\"") && lines[1].contains("-32700")
+        let said = std.json.Cursor.new(std.bytes.of_str(lines[2]).view_of()).field("result")?.field("content")?.index(0)?.field("text")?.as_str()?
+        assert said == "say \"hi\"\n\tbye"
+        assert lines[3].contains("-32602") && lines[4].contains("8.00 MB")
+    }
+}

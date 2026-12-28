@@ -1,0 +1,136 @@
+/// The MCP server: one JSON-RPC message per line, and no state between messages.
+namespace popzlip
+
+pub service Gauge {
+    fn memory_bytes() -> f64;
+    fn now_ms() -> f64;
+}
+
+const NOT_A_TOOL: str = "Unknown tool"
+
+priv struct Tool { name: str, about: str, args: Vec<str> }
+
+priv fn tools() -> Vec<Tool> {
+    [
+        Tool { name: "popclip_get_selection", about: "Get the text selected in the frontmost macOS app.", args: [] }
+        Tool { name: "popclip_list_actions", about: "List the PopClip actions available for a text.", args: ["text"] }
+        Tool {
+            name: "popclip_trigger_action"
+            about: "Run a PopClip action (copy, append, notes, search, open_url, upper, calculate, and others) on a text."
+            args: ["action", "text"]
+        }
+        Tool { name: "popclip_read_clipboard", about: "Read the current text on the clipboard.", args: [] }
+        Tool { name: "popclip_append_clipboard", about: "Append a text to the clipboard on a new line.", args: ["text"] }
+        Tool { name: "popclip_get_stats", about: "Get live process stats: memory RSS and uptime.", args: [] }
+    ]
+}
+
+pub fn quoted(text: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(text.len() + 2)
+    std.json.push_str(mut out, text)
+    out.to_str() ?? "\"\""
+}
+
+priv fn Tool.schema(t: Tool) -> str {
+    let props: Vec<str> = []
+    let names: Vec<str> = []
+    for a in t.args {
+        props.push("${quoted(a)}:{\"type\":\"string\"}")
+        names.push(quoted(a))
+    }
+    "{\"name\":${quoted(t.name)},\"description\":${quoted(t.about)},\"inputSchema\":{\"type\":\"object\",\"properties\":{${std.text.join(props, ",")}},\"required\":[${std.text.join(names, ",")}]}}"
+}
+
+pub fn Action.to_json(a: Action) -> str {
+    "{\"id\":${quoted(a.id)},\"label\":${quoted(a.label)},\"kind\":${quoted(a.kind.name())},\"payload\":${quoted(a.payload)}}"
+}
+
+priv fn find_action(text: str, id: str) -> Option<Action> {
+    for a in actions_for(text, true, []) { if a.id == id || a.kind.name() == id { return .Some(a.clone()) } }
+    .None
+}
+
+priv fn argument(args: Option<std.json.Value>, key: str) -> str {
+    if args is .Some(a) && a.get_view(key) is .Some(v) { v.as_str() ?? "" } else { "" }
+}
+
+/// The tool's answer, or nothing when there is no such tool.
+priv fn call(name: str, args: Option<std.json.Value>, c: Config, started: f64) -> Option<str> needs { Front, Desk, Gauge } {
+    let text = argument(args, "text")
+    .Some(match name {
+        "popclip_get_selection" => accessibility_text()
+        "popclip_read_clipboard" => Desk.clipboard()
+        "popclip_get_stats" => {
+            let mb = std.text.fmt_f64_fixed(Gauge.memory_bytes() / 1048576.0, 2)
+            let up = std.text.fmt_f64_fixed((Gauge.now_ms() - started) / 1000.0, 1)
+            "popzlip (blood) running. Memory RSS: $mb MB. Uptime: $up s."
+        }
+        "popclip_list_actions" => {
+            let parts: Vec<str> = []
+            for a in actions_for(text, true, []) { parts.push("${a.label} (id: ${a.id})") }
+            "Available actions: ${std.text.join(parts, ", ")}"
+        }
+        "popclip_append_clipboard" =>
+            if find_action(text, "append") is .Some(a) { run(a, text, c) } else { "Nothing to append." }
+        "popclip_trigger_action" => {
+            let id = argument(args, "action")
+            if find_action(text, id) is .Some(a) { run(a, text, c) } else { "Unknown action for this text: $id" }
+        }
+        _ => return .None
+    })
+}
+
+priv fn failed(id: str, code: str, message: str) -> str {
+    "{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":$code,\"message\":${quoted(message)}}}"
+}
+
+priv fn answered(id: str, result: str) -> str { "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$result}" }
+
+/// The reply to one line, or nothing for a notification.
+pub fn reply(line: str, c: Config, started: f64) -> Option<str> needs { Front, Desk, Gauge } {
+    let message = std.json.Value.parse(line) ?? return .Some(failed("null", "-32700", "Parse error"))
+    let .Some(raw_id) = message.get_view("id") else { return .None }
+    let id = raw_id.encode()
+    let .Some(method) = message.get_view("method") else { return .None }
+    let .Some(method) = method.as_str() else { return .None }
+    .Some(match method {
+        "initialize" => answered(id, "{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"popzlip-blood-mcp\",\"version\":\"0.3.0\"}}")
+        "tools/list" => {
+            let all: Vec<str> = []
+            for t in tools() { all.push(t.schema()) }
+            answered(id, "{\"tools\":[${std.text.join(all, ",")}]}")
+        }
+        "tools/call" => {
+            let params: Option<std.json.Value> = if message.get_view("params") is .Some(p) { .Some(p.to_owned()) } else { .None }
+            let name = argument(params, "name")
+            let args: Option<std.json.Value> = if params is .Some(p) && p.get_view("arguments") is .Some(a) { .Some(a.to_owned()) } else { .None }
+            if call(name, args, c, started) is .Some(text) {
+                answered(id, "{\"content\":[{\"type\":\"text\",\"text\":${quoted(text)}}]}")
+            } else { failed(id, "-32602", "$NOT_A_TOOL: $name") }
+        }
+        _ => failed(id, "-32601", "Method not found")
+    })
+}
+
+pub fn serve(c: Config) needs { Front, Desk, Gauge, std.sys.Stdio } fails { std.sys.IoError } {
+    let started = Gauge.now_ms()
+    let pending = std.bytes.Bytes.new()
+    while true {
+        let more = std.sys.Stdio.read_in(mut pending)? > 0
+        let bytes = pending.view_of()
+        let from: u64 = 0
+        let replies = std.bytes.Bytes.new()
+        for i in 0..bytes.len() {
+            if bytes[i] != '\n' && (more || i + 1 < bytes.len()) { continue }
+            let line = trimmed(std.text.from_utf8_lossy(bytes[from..i + 1])).to_owned()
+            from = i + 1
+            if line.is_empty() { continue }
+            if reply(line, c, started) is .Some(text) { replies.push_str(text); replies.push_byte('\n') }
+        }
+        let rest = std.bytes.Bytes.new()
+        rest.push_bytes(bytes[from..bytes.len()])
+        pending = rest
+        if replies.len() > 0 && !std.sys.Stdio.write_out_or_broken_pipe(replies)? { return }
+        if !more { return }
+    }
+}

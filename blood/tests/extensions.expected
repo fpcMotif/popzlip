@@ -1,0 +1,107 @@
+popzlip needs Accessibility access. Turn it on in System Settings, and it starts by itself.
+mac: settings
+mac: watch
+popzlip is active and waiting for a selection.
+mac: frame 12 462 699 30
+mac: button 0 + x=3 w=30
+mac: button 1 Notes x=34 w=62
+mac: button 2 Drafts x=97 w=70
+mac: button 3 Claude x=168 w=70
+mac: button 4 A tick x=239 w=70
+mac: button 5 Capitals x=310 w=86
+mac: button 6 Fails x=397 w=62
+mac: button 7 Look up x=460 w=78
+mac: button 8 Service x=539 w=78
+mac: button 9 Strokes x=618 w=78
+mac: show
+mac: hide
+mac: frame 164.5 462 72 30
+mac: button 0 ✓ x=3 w=66
+mac: show
+mac: hide
+mac: frame 12 462 699 30
+mac: button 0 + x=3 w=30
+mac: button 1 Notes x=34 w=62
+mac: button 2 Drafts x=97 w=70
+mac: button 3 Claude x=168 w=70
+mac: button 4 A tick x=239 w=70
+mac: button 5 Capitals x=310 w=86
+mac: button 6 Fails x=397 w=62
+mac: button 7 Look up x=460 w=78
+mac: button 8 Service x=539 w=78
+mac: button 9 Strokes x=618 w=78
+mac: show
+mac: hide
+mac: frame 118.5 462 164 30
+mac: button 0 SAY  HELLO & BYE! x=3 w=158
+mac: show
+mac: hide
+mac: clipboard = SAY  HELLO & BYE!
+mac: frame 12 462 628 30
+mac: button 0 + x=3 w=30
+mac: button 1 Notes x=34 w=62
+mac: button 2 Drafts x=97 w=70
+mac: button 3 Claude x=168 w=70
+mac: button 4 Capitals x=239 w=86
+mac: button 5 Fails x=326 w=62
+mac: button 6 Look up x=389 w=78
+mac: button 7 Service x=468 w=78
+mac: button 8 Strokes x=547 w=78
+mac: show
+mac: hide
+mac: frame 164.5 462 72 30
+mac: button 0 ✗ x=3 w=66
+mac: show
+mac: hide
+mac: frame 12 462 628 30
+mac: button 0 + x=3 w=30
+mac: button 1 Notes x=34 w=62
+mac: button 2 Drafts x=97 w=70
+mac: button 3 Claude x=168 w=70
+mac: button 4 Capitals x=239 w=86
+mac: button 5 Fails x=326 w=62
+mac: button 6 Look up x=389 w=78
+mac: button 7 Service x=468 w=78
+mac: button 8 Strokes x=547 w=78
+mac: show
+mac: hide
+mac: open https://example.com/?q=one%20two&from=com.example.app
+mac: frame 12 462 628 30
+mac: button 0 + x=3 w=30
+mac: button 1 Notes x=34 w=62
+mac: button 2 Drafts x=97 w=70
+mac: button 3 Claude x=168 w=70
+mac: button 4 Capitals x=239 w=86
+mac: button 5 Fails x=326 w=62
+mac: button 6 Look up x=389 w=78
+mac: button 7 Service x=468 w=78
+mac: button 8 Strokes x=547 w=78
+mac: show
+mac: hide
+mac: press key 8 flags 100000
+mac: service Note/New: one
+mac: frame 12 462 628 30
+mac: button 0 + x=3 w=30
+mac: button 1 Notes x=34 w=62
+mac: button 2 Drafts x=97 w=70
+mac: button 3 Claude x=168 w=70
+mac: button 4 Capitals x=239 w=86
+mac: button 5 Fails x=326 w=62
+mac: button 6 Look up x=389 w=78
+mac: button 7 Service x=468 w=78
+mac: button 8 Strokes x=547 w=78
+mac: show
+mac: hide
+mac: press key 8 flags 100000
+mac: press key 18 flags 120000
+mac: frame 12 462 549 30
+mac: button 0 + x=3 w=30
+mac: button 1 Notes x=34 w=62
+mac: button 2 Drafts x=97 w=70
+mac: button 3 Claude x=168 w=70
+mac: button 4 Capitals x=239 w=86
+mac: button 5 Fails x=326 w=62
+mac: button 6 Service x=389 w=78
+mac: button 7 Strokes x=468 w=78
+mac: show
+mac: hide

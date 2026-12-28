@@ -1,0 +1,6 @@
+#popclip
+name: A tick
+regex: (?i)\bhello\b
+interpreter: /bin/sh
+shell script: '[ "$POPCLIP_TEXT" = Hello ]'
+after: show-status

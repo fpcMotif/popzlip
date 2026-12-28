@@ -1,0 +1,129 @@
+/// PopClip extensions: their settings, when they apply, and what they send to the Mac.
+namespace popzlip
+
+layer PlainHost: Host needs { std.sys.Fs } {
+    fn app() -> (str, str) { ("com.example.app", "Example") }
+    /// Plain text stands in for a pattern. The pretend Mac and the real one have true patterns.
+    fn find(pattern: str, text: str) -> Found { if index_of(text, pattern) is .Some(at) { .At { from: at, to: at + pattern.len() } } else { .No } }
+    fn start(words: Vec<str>, env: Vec<str>, input: str, _folder: str) -> Option<i32> {
+        keep("words", std.text.join(words, "|"))
+        keep("env", std.text.join(env, "|"))
+        keep("input", input)
+        .Some(1)
+    }
+    fn output(_id: i32) -> str { "" }
+    fn press(key: i32, flags: i32) { keep("keys", "${note("keys")}$key/$flags ") }
+    fn service(name: str, text: str) -> bool { keep("service", "$name: $text"); true }
+}
+
+fn said(text: str) -> Choice { Choice { text: text.clone(), full: text.clone(), app_id: "com.example.app", app_name: "Example" } }
+fn from(yaml: str) -> Extension { Extension.from_node(parse_yaml(yaml) ?? Node.Text { s: "" }, "/x/Demo.popclipext", "") }
+fn why(yaml: str) -> str { if from(yaml).offers[0].how is .Cannot { why } { why.clone() } else { "" } }
+fn takes(yaml: str, text: str) -> str needs { Host } { let e = from(yaml); e.takes(e.offers[0], said(text)) ?? "-" }
+
+/// One line for a tree, to compare it.
+fn flat(n: Node) -> str {
+    match n {
+        .Text { s } => s.clone()
+        .List { items } => "[${std.text.join([flat(i) for i in items], ",")}]"
+        .Table { rows } => "{${std.text.join(["$k=${flat(v)}" for (k, v) in rows], ",")}}"
+    }
+}
+
+const WIDE: str = "# note
+name: Two words # comment
+url: https://x.y/?a=b#c
+app: { name: A, link: https://a.b/ }
+quoted: 'it''s: # here'
+\"escaped\": \"a\\n\\u00e9\\ud83d\\ude00\"
+actions:
+- title: One
+  keys: [a, 'b, c']
+- title: Two
+  script: |
+    first
+
+      second
+  folded: >-
+    one
+    two
+nested:
+  - - x
+    - y
+  -
+    z: 1
+long: starts
+  here
+none:
+"
+
+test "YAML and JSON settings are read" {
+    assert flat(parse_yaml(WIDE)?) == "{name=Two words,url=https://x.y/?a=b#c,app={name=A,link=https://a.b/},quoted=it's: # here,escaped=a\né😀,actions=[{title=One,keys=[a,b, c]},{title=Two,script=first\n\n  second\n,folded=one two}],nested=[[x,y],{z=1}],long=starts here,none=}"
+    assert flat(parse_yaml("{\n \"a\": [1, true, {\"b\": \"c\"}],\n \"d\": \"\"\n}\n")?) == "{a=[1,true,{b=c}],d=}"
+    for bad in ["a: 1\n  b: 2\n c: 3", "a: [1, 2", "a: \"x", "a: &x 1", "a: 1\nplain", "a: \"\\ud83d\""] { assert (try parse_yaml(bad)).is_err() }
+}
+test "plist settings are read" {
+    let ok = parse_plist("<?xml version=\"1.0\"?><!DOCTYPE plist><plist version=\"1.0\"><!-- a > b --><dict><key>A &amp; b</key><array><string>&#233;&lt;</string><true/><integer>7</integer><string/></array></dict></plist>")?
+    assert flat(ok) == "{A & b=[é<,true,7,]}"
+}
+test "no cut-off file stops the app" {
+    for i in 0..WIDE.len() { if WIDE.is_char_boundary(i) { assert flat(parse_yaml(WIDE[0..i].clone()) ?? Node.List { items: [] }) != "?"; assert flat(parse_yaml(WIDE[i..WIDE.len()].clone()) ?? Node.List { items: [] }) != "?" } }
+    let xml = "<plist><dict><key>a</key><array><string>&amp;</string><true/></array></dict></plist>"
+    for i in 0..xml.len() { assert flat(parse_plist(xml[0..i].clone()) ?? Node.List { items: [] }) != "?"; assert flat(parse_plist(xml[i..xml.len()].clone()) ?? Node.List { items: [] }) != "?" }
+}
+test "old and new names mean the same" {
+    for text in ["name: N\nshell script file: a.sh\nregular expression: x", "extensionName: N\nshellScriptFile: a.sh\nregex: x", "Extension Name: N\nShell-Script-File: a.sh\nRegular_Expression: x"] {
+        let e = from(text)
+        assert e.name == "N" && e.offers[0].regex == "x" && e.offers[0].title == "N"
+        assert e.offers[0].how is .Script { file, .. } && file == "/x/Demo.popclipext/a.sh"
+    }
+}
+test "keys" {
+    let e = from("name: K\nkey combos: [option shift command 1, wait 50, return, cmd ;, 0x24]")
+    assert e.offers[0].how == .Keys { strokes: [.Press { key: 18, flags: 0x1A0000 }, .Wait { ms: 50.0 }, .Press { key: 36, flags: 0 }, .Press { key: 41, flags: COMMAND }, .Press { key: 36, flags: 0 }] }
+    let old = from("name: K\nkey combo: {keyChar: V, modifiers: 1048576}")
+    assert old.offers[0].how == .Keys { strokes: [.Press { key: 9, flags: COMMAND }] }
+    assert why("name: K\nkey combo: hyper q") == "popzlip does not know one of its keys"
+}
+test "an extension that cannot run says why" {
+    assert why("name: J\njavascript: 1") == NEEDS_JS
+    assert why("name: J\nurl: 'http://x/{popclip browser url}'") == "it needs \"browser url\""
+    assert why("name: J\nurl: http://x\ncapture html: true") == "it needs the selection's formatting"
+    assert why("name: J\nurl: http://x\nrequirements: [formatting]") == "popzlip cannot check \"formatting\""
+    assert why("name: J") == "it has no action that popzlip knows"
+}
+test "an action takes the part of the selection it asks for" {
+    provide { std.sys.MemFs, PlainHost } {
+        assert takes("name: a\nurl: x", "hi there") == "hi there"
+        assert takes("name: a\nurl: x\nrequirements: [url]", "see https://a.b/c. ok") == "https://a.b/c"
+        assert takes("name: a\nurl: x\nrequirements: [url]", "http://a.b http://c.d") == "-"
+        assert takes("name: a\nurl: x\nrequirements: [urls]", "http://a.b http://c.d") == "http://a.b\nhttp://c.d"
+        assert takes("name: a\nurl: x\nrequirements: ['!isurl']", "http://a.b") == "-"
+        assert takes("name: a\nurl: x\nregex: there", "hi there") == "there"
+        assert takes("name: a\nurl: x\nregex: gone", "hi there") == "-"
+        assert takes("name: a\nurl: x\nexcluded apps: [com.example.app]", "hi") == "-"
+        assert takes("name: a\nurl: x\nrequired apps: [com.other]", "hi") == "-"
+        assert takes("name: a\nurl: x\nrequirements: [option-on=1]\noptions: [{identifier: on, type: boolean}]", "hi") == "hi"
+        assert takes("name: a\nurl: x\nrequirements: [option-on=1]\noptions: [{identifier: on, type: boolean, default value: false}]", "hi") == "-"
+    }
+}
+test "what is put into a script or link stays text" {
+    let e = from("name: a\nidentifier: my.id\noptions: [{identifier: site, default value: co.uk}]")
+    let c = said("\"} {popclip option site} ***")
+    assert e.applescript("say \"{popclip text}\"", "", [], c) == "say \"\\\"} {popclip option site} ***\""
+    assert e.applescript("on go(a, b)\nend go", "go", ["text", "option site"], said("x\"")) == "on go(a, b)\nend go\ngo(\"x\\\"\", \"co.uk\")\n"
+    assert e.link("https://a.{popclip option site}/***", false, false, said("a b&***")) == "https://a.co.uk/a%20b%26%2A%2A%2A"
+    assert e.link("https://a/***", true, true, said(" a\n b ")) == "https://a/a+b"
+}
+test "programs get the selection and the steps around them run" {
+    provide { std.sys.MemFs, std.sys.Env.Test, TestDesk, TestFront, PlainHost } {
+        std.sys.Env.TestControl.set("SHELL", "/bin/zsh")
+        let e = from("name: a\nshell script file: go.py\ninterpreter: python3 -u\nstdin: text\nbefore: copy\nafter: paste-result\noptions: [{identifier: my-key, default value: v}]")
+        assert e.begin(e.offers[0], said("hi")) is .Running { id: 1, .. }
+        assert note("words") == "/bin/zsh|-l|-c|exec \"$$@\"|popzlip|python3|-u|/x/Demo.popclipext/go.py"
+        assert note("input") == "hi" && note("env").contains("POPCLIP_TEXT=hi|") && note("env").ends_with("POPCLIP_OPTION_MY_KEY=v")
+        assert follow(e.offers[0], false, "no", "hi") == .Mark { ok: false } && note("clipboard") == ""
+        assert follow(e.offers[0], true, "HI", "hi") == .Quiet && note("clipboard") == "HI"
+        assert note("keys") == "8/1048576 9/1048576 "
+    }
+}

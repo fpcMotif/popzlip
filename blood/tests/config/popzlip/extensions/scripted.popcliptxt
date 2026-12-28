@@ -1,0 +1,4 @@
+// #popclip
+// name: Scripted
+// language: javascript
+popclip.showText("no")

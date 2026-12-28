@@ -1,0 +1,252 @@
+/// The app itself: one loop that takes an event, asks the session what it means, and draws or reads.
+namespace popzlip
+
+pub struct Options {
+    pub simulate: str = ""
+    pub trace: bool = false
+    pub exit_after: f64 = 0.0
+    pub press: Option<i32> = .None
+    pub grab_delay: f64 = 45.0
+}
+
+const PRESS_DELAY: f64 = 300.0
+const UNWATCHED_DISMISS: f64 = 8000.0
+const RETRY: f64 = 1000.0
+const MARK_MS: f64 = 1200.0
+
+pub enum Event { Pointer { input: Input }, Timer { timer: Timer }, Click { index: u64 }, Simulate, Ended { id: i32, ok: bool }, Quit, Other }
+
+/// The numbers are those of the enum in native/bridge.m.
+pub fn Event.of(raw: [f64]) -> Event {
+    let x = raw[1]
+    let y = raw[2]
+    let detail = raw[3].to_i32()
+    match raw[0].to_i32() {
+        0 => .Quit
+        1 => .Pointer { input: .Down { x, y } }
+        2 => .Pointer { input: .Drag }
+        3 => .Pointer { input: .Up { x, y, clicks: detail } }
+        4 => .Pointer { input: .Scroll }
+        5 => .Pointer { input: .Key { code: detail } }
+        10 => if Timer.of(detail) is .Some(timer) { .Timer { timer } } else { .Other }
+        11 => if detail >= 0 { .Click { index: detail.to_u64() } } else { .Other }
+        12 => .Simulate
+        13 => .Ended { id: detail, ok: x == 0.0 }
+        _ => .Other
+    }
+}
+
+/// A button in the popup. An extension is known by its place in the lists.
+priv enum Button { Own { act: Action }, Extra { extension: u64, offer: u64, choice: Choice }, Result { text: str, paste: bool }, Mark { ok: bool } }
+
+priv fn Daemon.label(d: Daemon, b: Button) -> str {
+    match b {
+        .Own { act } => act.label.clone()
+        .Extra { extension, offer, .. } => short(d.extensions[extension].offers[offer].title)
+        .Result { text, .. } => if trimmed(text).is_empty() { "No result" } else { short(text) }
+        .Mark { ok } => if ok { "✓" } else { "✗" }
+    }
+}
+
+/// What the popup on screen is about.
+priv struct Shown { text: str, buttons: Vec<Button> }
+
+/// An extension's program that has not ended.
+priv struct Job { id: i32, extension: u64, offer: u64, text: str, temp: str }
+
+priv struct Daemon {
+    config: Config
+    options: Options
+    session: Session
+    shown: Shown
+    extensions: Vec<Extension>
+    jobs: Vec<Job>
+    watching: bool
+    asked: bool
+    released_at: f64
+    at: (f64, f64)
+}
+
+priv fn Daemon.trace(d: Daemon, text: str) needs { std.sys.Stdio } { if d.options.trace { std.sys.Stdio.eprintln("[popzlip] $text") } }
+
+/// Starts listening once access is granted, and looks again every second until then.
+priv fn Daemon.watch(mut d: Daemon) needs { Mac, std.sys.Stdio } {
+    if d.watching { return }
+    if Mac.trusted() && Mac.watch() {
+        d.watching = true
+        std.sys.Stdio.eprintln("popzlip is active and waiting for a selection.")
+        return
+    }
+    if !d.asked {
+        d.asked = true
+        std.sys.Stdio.eprintln("popzlip needs Accessibility access. Turn it on in System Settings, and it starts by itself.")
+        Mac.settings()
+        let _ = Mac.accessibility_settings()
+    }
+    Mac.schedule(RETRY, Timer.Retry.id())
+}
+
+priv fn Daemon.dismiss(mut d: Daemon) needs { Mac } {
+    Mac.panel_hide()
+    d.session.hide()
+}
+
+/// The popup for a selection: popzlip's own buttons, then those of the extensions that apply.
+priv fn Daemon.present(mut d: Daemon, text: str, x: f64, y: f64) needs { Mac, Host } {
+    let ids = d.config.popup_ids()
+    let buttons: Vec<Button> = [.Own { act: a.clone() } for a in in_order(actions_for(text, true, ids), ids)]
+    if !d.extensions.is_empty() {
+        let (app_id, app_name) = Host.app()
+        let choice = Choice { text: text.clone(), full: text.clone(), app_id, app_name }
+        for i in 0..d.extensions.len() {
+            for k in 0..d.extensions[i].offers.len() {
+                if d.extensions[i].takes(d.extensions[i].offers[k], choice) is .Some(part) {
+                    buttons.push(.Extra { extension: i, offer: k, choice: Choice { text: part.clone(), ..choice.clone() } })
+                }
+            }
+        }
+    }
+    let _ = d.show(text, move buttons, x, y)
+}
+
+priv fn Daemon.show(mut d: Daemon, text: str, move buttons: Vec<Button>, x: f64, y: f64) -> i32 needs { Mac } {
+    if buttons.is_empty() { return 0 }
+    let labels = [d.label(b) for b in buttons]
+    let widths: Vec<f64> = []
+    for l in labels { widths.push(Mac.text_width(std.bytes.of_str(l), FONT, false)) }
+    let screen = Screen { w: Mac.screen_w(), h: Mac.screen_h(), menu_bar: Mac.menu_bar(), margin: 12.0 }
+    let plan = layout(widths)
+    // Buttons that would leave the screen are not shown. The extensions come last, so they go first.
+    while widths.len() > 1 && plan.width > screen.w - screen.margin * 2.0 {
+        widths.truncate(widths.len() - 1)
+        buttons.truncate(buttons.len() - 1)
+        plan = layout(widths)
+    }
+    let frame = place(Rect { x, y, w: 1.0, h: 1.0 }, plan.width, HEIGHT, screen)
+    Mac.panel_frame(frame.x, frame.y, frame.w, frame.h)
+    Mac.panel_clear()
+    let line = theme(d.config.theme).line
+    for l in plan.lines { Mac.panel_line(l.x, l.y, l.h, line.r, line.g, line.b, line.a) }
+    for i in 0..buttons.len() {
+        let b = plan.buttons[i]
+        Mac.panel_button(i.to_i32(), std.bytes.of_str(labels[i]), b.x, b.y, b.w, b.h, FONT)
+    }
+    Mac.panel_show()
+    d.shown = Shown { text: text.clone(), buttons }
+    let turn = d.session.show(frame)
+    if !d.watching { Mac.schedule(UNWATCHED_DISMISS, Timer.Unwatched { turn }.id()) }
+    turn
+}
+
+/// Shows what an extension's action came to, where the selection was.
+priv fn Daemon.answer(mut d: Daemon, reply: Reply) needs { Mac } {
+    let button: Button = match reply { .Quiet => return, .Mark { ok } => .Mark { ok }, .Result { text, paste } => .Result { text: text.clone(), paste } }
+    let turn = d.show("", [button], d.at.0, d.at.1)
+    if reply is .Mark { .. } { Mac.schedule(MARK_MS, Timer.Faded { turn }.id()) }
+}
+
+priv fn Daemon.press(mut d: Daemon, index: u64) needs { Mac, Host, Front, Desk, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let button = d.shown.buttons[index].clone()
+    // An extension may press keys, so the popup goes first and the app in front gets them.
+    d.dismiss()
+    match button {
+        .Own { act } => d.trace("${act.id}: ${run(act, d.shown.text, d.config)}")
+        .Extra { extension, offer, choice } => {
+            let title = d.extensions[extension].name.clone()
+            match d.extensions[extension].begin(d.extensions[extension].offers[offer], choice) {
+                .Running { id, temp } => { d.trace("$title: started"); d.jobs.push(Job { id, extension, offer, text: choice.text.clone(), temp }) }
+                .Ended { ok, out } => { d.trace("$title: ${if ok { "done" } else { "failed" }}"); d.answer(follow(d.extensions[extension].offers[offer], ok, out, choice.text)) }
+            }
+        }
+        .Result { text, paste } => { Desk.set_clipboard(text); if paste { Host.press(KEY_V, COMMAND) } }
+        .Mark { .. } => {}
+    }
+}
+
+priv fn Daemon.ended(mut d: Daemon, id: i32, ok: bool) needs { Mac, Host, Front, Desk, std.sys.Fs, std.sys.Stdio } {
+    let out = Host.output(id)
+    for i in 0..d.jobs.len() {
+        if d.jobs[i].id != id { continue }
+        let job = d.jobs.remove(i) ?? return
+        forget(job.temp)
+        d.trace("${d.extensions[job.extension].name}: ${if ok { "done" } else { "failed" }}")
+        d.answer(follow(d.extensions[job.extension].offers[job.offer], ok, out, job.text))
+        return
+    }
+}
+
+priv fn Daemon.simulate(mut d: Daemon, text: str) needs { Mac, Host } {
+    d.at = (Mac.screen_w() / 2.0, Mac.screen_h() / 2.0)
+    d.present(text, d.at.0, d.at.1)
+}
+
+priv fn Daemon.grab(mut d: Daemon) needs { Mac, Host, Front, Desk, std.sys.Stdio } {
+    let from = Mac.now()
+    let text = read_selection()
+    let took = std.text.fmt_f64_fixed(Mac.now() - from, 2)
+    if text.is_empty() { d.trace("grab $took ms: no selected text"); return }
+    d.present(text, d.at.0, d.at.1)
+    let total = std.text.fmt_f64_fixed(Mac.now() - d.released_at, 2)
+    let mb = std.text.fmt_f64_fixed(Mac.rss() / 1048576.0, 1)
+    d.trace("grab $took ms, ${text.len()} bytes, mouse-up to popup $total ms, rss $mb MB")
+}
+
+/// False when the app should stop.
+priv fn Daemon.handle(mut d: Daemon, event: Event) -> bool needs { Mac, Host, Front, Desk, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    match event {
+        .Quit => return false
+        .Other => {}
+        .Simulate => d.simulate("Popzlip selection test")
+        .Click { index } => if d.session.is_shown() && index < d.shown.buttons.len() { d.press(index) }
+        .Ended { id, ok } => d.ended(id, ok)
+        .Pointer { input } => {
+            let out = d.session.on(input)
+            if out.dismiss { d.dismiss() }
+            if out.grab is .Some(turn) && input is .Up { x, y, .. } {
+                d.at = (x, y)
+                d.released_at = Mac.now()
+                Mac.schedule(d.options.grab_delay, Timer.Grab { turn }.id())
+            }
+        }
+        .Timer { timer } => match timer {
+            .Exit => return false
+            .Retry => d.watch()
+            .Grab { turn } => if d.session.take_grab(turn) { d.grab() }
+            .Unwatched { turn } => if d.session.is_showing(turn) && !d.watching { d.dismiss() }
+            .Faded { turn } => if d.session.is_showing(turn) { d.dismiss() }
+            .Press => {
+                let pressed = if d.options.press is .Some(i) { d.session.is_shown() && Mac.panel_press(i) } else { false }
+                if !pressed { d.trace("no button to press") }
+            }
+        }
+    }
+    true
+}
+
+pub fn start(move config: Config, move extensions: Vec<Extension>, move options: Options) needs { Mac, Host, std.sys.Env, std.sys.Fs, Front, Desk, std.sys.Stdio } {
+    let from = Mac.now()
+    let look = theme(config.theme)
+    let dark = config.theme != "light"
+    let d = Daemon {
+        config, options, session: Session {}, shown: Shown { text: "", buttons: [] }, extensions, jobs: []
+        watching: false, asked: false, released_at: 0.0, at: (0.0, 0.0)
+    }
+    Mac.init()
+    Mac.listen()
+    Mac.status_item()
+    Mac.panel_new(HEIGHT / 2.0, 0.0, 0.0, 0.0, 0.0)
+    Mac.panel_glass(HEIGHT / 2.0, dark)
+    Mac.panel_label(look.label.r, look.label.g, look.label.b, look.label.a)
+    if d.options.simulate.is_empty() { d.watch() } else {
+        let text = d.options.simulate.clone()
+        d.simulate(text)
+        d.trace("startup to popup: ${std.text.fmt_f64_fixed(Mac.now() - from, 2)} ms")
+    }
+    if d.options.press.is_some() { Mac.schedule(PRESS_DELAY, Timer.Press.id()) }
+    if d.options.exit_after > 0.0 { Mac.schedule(d.options.exit_after, Timer.Exit.id()) }
+    let raw: Vec<f64> = [0.0, 0.0, 0.0, 0.0]
+    while true {
+        Mac.next_event(mut raw)
+        if !d.handle(Event.of(raw)) { return }
+    }
+}

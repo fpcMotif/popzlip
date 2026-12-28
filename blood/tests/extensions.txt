@@ -1,0 +1,59 @@
+grant
+wait 1100
+ax Hello
+down 100 500
+drag
+drag
+up 200 500 1
+wait 100
+click 4
+tasks
+wait 1300
+ax say  hello & bye
+down 100 500
+drag
+drag
+up 200 500 1
+wait 100
+click 5
+tasks
+wait 10
+click 0
+ax one two
+down 100 500
+drag
+drag
+up 200 500 1
+wait 100
+click 5
+tasks
+wait 1300
+ax one  two
+down 100 500
+drag
+drag
+up 200 500 1
+wait 100
+click 6
+ax one
+down 100 500
+drag
+drag
+up 200 500 1
+wait 100
+click 7
+ax one
+down 100 500
+drag
+drag
+up 200 500 1
+wait 100
+click 8
+app com.example.quiet
+ax one
+down 100 500
+drag
+drag
+up 200 500 1
+wait 100
+key 53

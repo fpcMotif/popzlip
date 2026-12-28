@@ -1,0 +1,14 @@
+#!/bin/bash
+# The tests that need the pretend Mac: the whole app on scripted events, then the comparison with scriptc.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[ "$(uname)" = Linux ] || { echo "This is for Linux. On a Mac, run ./check.sh."; exit 1; }
+blood build popzlip.main --release -o build/popzlip
+export XDG_CONFIG_HOME=/nonexistent
+diff tests/daemon.expected <(POPZLIP_FAKE=tests/daemon.txt build/popzlip 2>&1)
+echo "The app did what tests/daemon.expected says."
+diff tests/extensions.expected <(SHELL=/bin/bash XDG_CONFIG_HOME=$PWD/tests/config POPZLIP_FAKE=tests/extensions.txt build/popzlip 2>&1)
+echo "The extensions did what tests/extensions.expected says."
+pids=()
+for seed in 1 2 3 4; do bun tests/parity.ts build/popzlip 15000 "$seed" & pids+=($!); done
+for pid in "${pids[@]}"; do wait "$pid"; done

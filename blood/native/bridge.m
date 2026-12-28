@@ -1,0 +1,153 @@
+// popzlip's Mac code is scriptc's shim, unchanged. This file adds a queue: the shim's callbacks put events in it and
+// Blood takes them out one at a time, so Blood never runs inside a callback and keeps all of its state on its own stack.
+#include "../../scriptc/native/shim.m"
+#include "program.h"
+
+enum { PZB_TIMER = 10, PZB_CLICK = 11, PZB_SIMULATE = 12, PZB_TASK = 13 };
+
+typedef struct {
+    double kind, x, y, detail;
+} pzb_event;
+
+static pzb_event *g_queue = NULL;
+static size_t g_head = 0, g_tail = 0, g_cap = 0;
+
+static void pzb_put(double kind, double x, double y, double detail) {
+    if (g_head == g_tail) {
+        g_head = g_tail = 0;
+        // Wakes nextEventMatchingMask, which does not return for timers or the event tap.
+        NSEvent *wake = [NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0
+                                          timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0];
+        [NSApp postEvent:wake atStart:NO];
+    }
+    if (g_tail == g_cap) {
+        g_cap = g_cap ? g_cap * 2 : 64;
+        g_queue = realloc(g_queue, g_cap * sizeof(pzb_event));
+        if (!g_queue) abort();
+    }
+    g_queue[g_tail++] = (pzb_event){kind, x, y, detail};
+}
+
+static void pzb_on_event(int32_t kind, double x, double y, int32_t detail, void *ctx) {
+    (void)ctx;
+    pzb_put(kind, x, y, detail);
+}
+
+static void pzb_on_timer(int32_t id, void *ctx) {
+    (void)ctx;
+    pzb_put(PZB_TIMER, 0, 0, id);
+}
+
+static void pzb_on_click(int32_t id, void *ctx) {
+    (void)ctx;
+    pzb_put(PZB_CLICK, 0, 0, id);
+}
+
+static void pzb_on_simulate(int32_t id, void *ctx) {
+    (void)ctx;
+    pzb_put(PZB_SIMULATE, 0, 0, id);
+}
+
+void pzb_listen(void) {
+    pz_set_timer_handler(pzb_on_timer, NULL);
+    pz_set_click_handler(pzb_on_click, NULL);
+    pz_set_simulate_handler(pzb_on_simulate, NULL);
+}
+
+bool pzb_watch(void) {
+    return pz_monitor_start(pzb_on_event, NULL);
+}
+
+void pzb_next_event(double *out) {
+    static BOOL launched = NO;
+    if (!launched) {
+        launched = YES;
+        [NSApp finishLaunching];
+    }
+    while (g_head == g_tail) {
+        @autoreleasepool {
+            NSEvent *event = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:NSDate.distantFuture
+                                                   inMode:NSDefaultRunLoopMode dequeue:YES];
+            if (event) [NSApp sendEvent:event];
+            [NSApp updateWindows];
+        }
+    }
+    pzb_event next = g_queue[g_head++];
+    out[0] = next.kind;
+    out[1] = next.x;
+    out[2] = next.y;
+    out[3] = next.detail;
+}
+
+// Liquid Glass behind the shim's buttons on macOS 26, and the system's blurred material before it. The glass class is
+// looked up by name so that an older SDK can still build this. Call it once, after pz_panel_create.
+void pzb_panel_glass(double radius, bool dark) {
+    g_panel.appearance = [NSAppearance appearanceNamed:dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
+    g_panel_content.layer.backgroundColor = NSColor.clearColor.CGColor;
+    NSRect bounds = g_panel_content.bounds;
+    Class glass_class = NSClassFromString(@"NSGlassEffectView");
+    if (glass_class) {
+        NSView *glass = [[glass_class alloc] initWithFrame:bounds];
+        [glass setValue:@(radius) forKey:@"cornerRadius"];
+        g_panel.contentView = glass;
+        [glass setValue:g_panel_content forKey:@"contentView"];
+        return;
+    }
+    NSVisualEffectView *blur = [[NSVisualEffectView alloc] initWithFrame:bounds];
+    blur.material = NSVisualEffectMaterialPopover;
+    blur.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+    blur.state = NSVisualEffectStateActive;
+    blur.wantsLayer = YES;
+    blur.layer.cornerRadius = radius;
+    blur.layer.masksToBounds = YES;
+    g_panel.contentView = blur;
+    [blur addSubview:g_panel_content];
+}
+
+static void task_ended(int32_t id, int status) {
+    dispatch_async(dispatch_get_main_queue(), ^{ pzb_put(PZB_TASK, status, 0, id); });
+}
+
+// The bundle identifier and the name of the app in front, with a line break between them.
+int32_t pzb_front_app(uint8_t *out, size_t cap) {
+    @autoreleasepool {
+        NSRunningApplication *app = NSWorkspace.sharedWorkspace.frontmostApplication;
+        return pz_copy_out([NSString stringWithFormat:@"%@\n%@", app.bundleIdentifier ?: @"", app.localizedName ?: @""], out, cap);
+    }
+}
+
+// Where a pattern first matches, in bytes: 1 for a match, 0 for none, -1 for a pattern that is not valid. PopClip's
+// patterns are ICU ones, which is what NSRegularExpression reads.
+int32_t pzb_find(const uint8_t *pattern, size_t pattern_len, const uint8_t *text, size_t text_len, double *out) {
+    @autoreleasepool {
+        NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:pz_string(pattern, pattern_len) options:0 error:nil];
+        if (!re) return -1;
+        NSString *string = pz_string(text, text_len);
+        NSRange found = [re rangeOfFirstMatchInString:string options:0 range:NSMakeRange(0, string.length)];
+        if (found.location == NSNotFound) return 0;
+        out[0] = [[string substringToIndex:found.location] lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+        out[1] = out[0] + [[string substringWithRange:found] lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+        return 1;
+    }
+}
+
+void pzb_press(int32_t key, int32_t flags) {
+    CGEventSourceRef source = CGEventSourceCreate(kCGEventSourceStatePrivate);
+    for (int down = 1; down >= 0; down--) {
+        CGEventRef event = CGEventCreateKeyboardEvent(source, (CGKeyCode)key, down);
+        CGEventSetFlags(event, (CGEventFlags)flags);
+        CGEventPost(kCGHIDEventTap, event);
+        CFRelease(event);
+    }
+    if (source) CFRelease(source);
+}
+
+bool pzb_service(const uint8_t *name, size_t name_len, const uint8_t *text, size_t text_len) {
+    @autoreleasepool {
+        NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
+        [board setString:pz_string(text, text_len) forType:NSPasteboardTypeString];
+        BOOL ok = NSPerformService(pz_string(name, name_len), board);
+        [board releaseGlobally];
+        return ok;
+    }
+}

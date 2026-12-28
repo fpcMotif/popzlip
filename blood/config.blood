@@ -1,0 +1,115 @@
+namespace popzlip
+
+@derive(Eq, Show)
+pub struct Config {
+    pub search_engine: str = "https://www.google.com/search?q={query}"
+    pub terminal_app: str = "Terminal"
+    pub theme: str = "dark"
+    pub enable_append: bool = true
+    pub enable_notes: bool = true
+    pub enable_math: bool = true
+    pub popup_actions: str = "append,notes,drafts,claude"
+    pub notes_title: str = "Popzlip Inbox"
+    pub drafts_tag: str = "popzlip"
+}
+
+@derive(Copy, Eq, Show)
+pub enum Key { SearchEngine, TerminalApp, Theme, EnableAppend, EnableNotes, EnableMath, PopupActions, NotesTitle, DraftsTag }
+
+pub fn all_keys() -> Vec<Key> {
+    [.SearchEngine, .TerminalApp, .Theme, .EnableAppend, .EnableNotes, .EnableMath, .PopupActions, .NotesTitle, .DraftsTag]
+}
+
+pub fn Key.name(k: Key) -> str {
+    match k {
+        .SearchEngine => "search_engine", .TerminalApp => "terminal_app", .Theme => "theme"
+        .EnableAppend => "enable_append", .EnableNotes => "enable_notes", .EnableMath => "enable_math"
+        .PopupActions => "popup_actions", .NotesTitle => "notes_title", .DraftsTag => "drafts_tag"
+    }
+}
+
+pub fn Key.of(name: str) -> Option<Key> {
+    for k in all_keys() { if k.name() == name { return .Some(k) } }
+    .None
+}
+
+pub fn Config.get(c: Config, k: Key) -> str {
+    match k {
+        .SearchEngine => c.search_engine.clone(), .TerminalApp => c.terminal_app.clone(), .Theme => c.theme.clone()
+        .EnableAppend => "${c.enable_append}", .EnableNotes => "${c.enable_notes}", .EnableMath => "${c.enable_math}"
+        .PopupActions => c.popup_actions.clone(), .NotesTitle => c.notes_title.clone(), .DraftsTag => c.drafts_tag.clone()
+    }
+}
+
+pub fn Config.set(mut c: Config, k: Key, value: str) {
+    let on = value == "true" || value == "1"
+    match k {
+        .SearchEngine => c.search_engine = value.clone(), .TerminalApp => c.terminal_app = value.clone()
+        .Theme => c.theme = value.clone(), .EnableAppend => c.enable_append = on, .EnableNotes => c.enable_notes = on
+        .EnableMath => c.enable_math = on, .PopupActions => c.popup_actions = value.clone()
+        .NotesTitle => c.notes_title = value.clone(), .DraftsTag => c.drafts_tag = value.clone()
+    }
+}
+
+pub fn Config.popup_ids(c: Config) -> Vec<str> {
+    let out: Vec<str> = []
+    for raw in c.popup_actions.split(",") {
+        let id = trimmed(raw).to_owned()
+        let off = (id == "append" && !c.enable_append) || (id == "notes" && !c.enable_notes) || (id == "calculate" && !c.enable_math)
+        if !id.is_empty() && !off { out.push(id) }
+    }
+    out
+}
+
+pub fn Config.to_json(c: Config) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{")
+    for i in 0..all_keys().len() {
+        let k = all_keys()[i]
+        out.push_str(if i == 0 { "\n  " } else { ",\n  " })
+        std.json.push_str(mut out, k.name())
+        out.push_str(": ")
+        std.json.push_str(mut out, c.get(k))
+    }
+    out.push_str("\n}\n")
+    out.to_str() ?? ""
+}
+
+@derive(Copy, Show) pub struct NotSettings {}
+
+/// Keys that are missing or not text keep their defaults.
+pub fn Config.from_json(text: str) -> Config fails { NotSettings } {
+    let root = std.json.Value.parse(text) ?? fail NotSettings {}
+    if !root.is_object() { fail NotSettings {} }
+    let c = Config {}
+    for k in all_keys() { if root.get_view(k.name()) is .Some(v) && v.as_str() is .Some(s) { c.set(k, s) } }
+    c
+}
+
+/// Where people put their extensions.
+pub fn extensions_path() -> str needs { std.sys.Env } { std.path.join(std.path.parent(config_path()) ?? "/", "extensions") }
+
+pub fn config_path() -> str needs { std.sys.Env } {
+    let xdg = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
+    let base = if xdg.is_empty() { std.path.join(std.sys.Env.var("HOME") ?? "/", ".config") } else { xdg }
+    std.path.join(base, "popzlip/config.json")
+}
+
+@derive(Copy, Eq, Show) pub enum Unusable { Unreadable, Unparseable }
+
+/// A missing file means defaults. A broken one is an error, so that `set` never writes over it.
+pub fn load(path: str) -> Config needs { std.sys.Fs } fails { Unusable } {
+    let text = try { std.sys.Fs.read_text(path)? } catch {
+        std.sys.IoError { kind, .. } => { if kind == .NotFound { return Config {} }; fail .Unreadable }
+        std.Malformed { .. } => fail .Unparseable
+    }
+    Config.from_json(text) ?? fail .Unparseable
+}
+
+/// Written beside the file and renamed over it, so a reader never sees half a file.
+pub fn save(path: str, c: Config) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(std.path.parent(path) ?? "/")?
+    let staged = "$path.${std.os.current_pid()}.tmp"
+    std.sys.write_text(staged, c.to_json())?
+    std.sys.Fs.rename(staged, path)?
+}

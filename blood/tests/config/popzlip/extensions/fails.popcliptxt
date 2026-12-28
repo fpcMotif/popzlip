@@ -1,0 +1,6 @@
+#!/bin/bash
+# #popclip
+# name: Fails
+# after: copy-result
+echo never copied
+exit 3

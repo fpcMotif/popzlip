@@ -1,0 +1,117 @@
+/// Runs an extension's action and says what follows it.
+namespace popzlip
+
+pub enum Began { Ended { ok: bool, out: str }, Running { id: i32, temp: str } }
+
+/// What the popup shows after an action: nothing, a tick or cross, or the text the action made.
+@derive(Eq, Show) pub enum Reply { Quiet, Mark { ok: bool }, Result { text: str, paste: bool } }
+
+const KEY_X: i32 = 7
+const KEY_C: i32 = 8
+const KEY_V: i32 = 9
+const COPIED_MS: f64 = 100.0
+
+/// Steps such as `cut` that come before or after an action. False for a name that is not a step.
+priv fn step(name: str) -> bool needs { Host, Front } {
+    let key = match name { "cut" => KEY_X, "copy" => KEY_C, "paste" | "paste-plain" => KEY_V, _ => return false }
+    Host.press(key, COMMAND)
+    Front.wait_ms(COPIED_MS)
+    true
+}
+
+/// An AppleScript with the values put in, and a call to its handler at the end when the extension names one.
+pub fn Extension.applescript(e: Extension, source: str, handler: str, parameters: Vec<str>, c: Choice) -> str {
+    let body = e.fill(source, c, false) { v => applescript_escape(v) }
+    if handler.is_empty() { return body }
+    // `tell … to handler(…)` is one line, and a script of its own ends before the call.
+    let gap = if body.starts_with("tell (load script") && !body.contains("\n") { " " } else { "\n" }
+    let args = ["\"${applescript_escape(e.value(p, c) ?? "")}\"" for p in parameters]
+    "$body$gap$handler(${std.text.join(args, ", ")})\n"
+}
+
+pub fn Extension.link(e: Extension, url: str, plus: bool, tidy: bool, c: Choice) -> str {
+    let used = Choice { text: if tidy { std.text.join(split_words(c.text.replace("\n", " ").replace("\r", " ")), " ") } else { c.text.clone() }, full: c.full.clone(), app_id: c.app_id.clone(), app_name: c.app_name.clone() }
+    if plus { e.fill(url, used, true) { v => url_encode(v) } } else { e.fill(url, used, true) { v => percent(v) } }
+}
+
+priv fn Extension.variables(e: Extension, c: Choice) -> Vec<str> {
+    let out: Vec<str> = []
+    for name in ["text", "full text", "urlencoded text", "bundle identifier", "app name", "extension identifier"] {
+        out.push("POPCLIP_${std.text.ascii_upper_str(name).replace(" ", "_")}=${e.value(name, c) ?? ""}")
+    }
+    for (id, value) in e.options { out.push("POPCLIP_OPTION_${std.text.ascii_upper_str(id).replace(" ", "_").replace("-", "_")}=$value") }
+    out
+}
+
+/// Programs start through the person's own login shell, as in PopClip, so that they find the same tools as in Terminal.
+priv fn login(words: Vec<str>) -> Vec<str> needs { std.sys.Env } {
+    let shell = std.sys.Env.var("SHELL") ?? ""
+    if !shell.ends_with("/zsh") && !shell.ends_with("/bash") { shell = "/bin/zsh" }
+    let out: Vec<str> = [shell, "-l", "-c", "exec \"$$@\"", "popzlip"]
+    for w in words { out.push(w.clone()) }
+    out
+}
+
+pub fn Extension.begin(e: Extension, o: Offer, c: Choice) -> Began needs { Host, Front, Desk, std.sys.Env, std.sys.Fs } {
+    if !o.before.is_empty() { let _ = step(o.before) }
+    match o.how {
+        .Link { url, plus, tidy } => .Ended { ok: Desk.open(e.link(url, plus, tidy, c)), out: "" }
+        .Service { name } => .Ended { ok: Host.service(name, c.text), out: "" }
+        .Keys { strokes } => {
+            for s in strokes { match s { .Press { key, flags } => Host.press(key, flags), .Wait { ms } => Front.wait_ms(ms) } }
+            .Ended { ok: true, out: "" }
+        }
+        .AppleScript { file, source, handler, parameters } => {
+            let compiled = file.ends_with(".scpt")
+            let body = if compiled && handler.is_empty() { "run script POSIX file \"${applescript_escape(file)}\"" }
+                else if compiled { "tell (load script POSIX file \"${applescript_escape(file)}\") to" }
+                else if file.is_empty() { source.clone() } else { std.sys.Fs.read_text(file) ?? return .Ended { ok: false, out: "" } }
+            began(Host.start(["/usr/bin/osascript", "-"], [], e.applescript(body, handler, parameters, c), e.folder), "")
+        }
+        .Script { words, file, source, input } => {
+            let temp = ""
+            if file.is_empty() {
+                let seed = std.sys.Fs.temp_seed("popzlip")
+                temp = std.path.join(std.sys.Env.var("TMPDIR") ?? "/tmp", "popzlip-${seed.0}-${seed.1}")
+                try { std.sys.write_text(temp, source)? } catch { std.sys.IoError { .. } => return .Ended { ok: false, out: "" } }
+            }
+            let all = words.clone()
+            all.push(if file.is_empty() { temp.clone() } else { file.clone() })
+            began(Host.start(login(all), e.variables(c), if input.is_empty() { "" } else { e.value(input, c) ?? "" }, e.folder), temp)
+        }
+        .Cannot { .. } => .Ended { ok: false, out: "" }
+    }
+}
+
+priv fn began(id: Option<i32>, temp: str) -> Began needs { std.sys.Fs } {
+    if id is .Some(id) { return .Running { id, temp: temp.clone() } }
+    forget(temp)
+    .Ended { ok: false, out: "" }
+}
+
+pub fn forget(temp: str) needs { std.sys.Fs } {
+    if !temp.is_empty() { try { std.sys.Fs.remove(temp)? } catch { std.sys.IoError { .. } => {} } }
+}
+
+/// The step after an action, once it has ended.
+pub fn follow(o: Offer, ok: bool, out: str, text: str) -> Reply needs { Host, Front, Desk } {
+    if !ok { return .Mark { ok: false } }
+    // osascript ends what it prints with a line break of its own.
+    let result = if o.how is .AppleScript { .. } && out.ends_with("\n") { out[0..out.len() - 1].clone() } else { out.clone() }
+    match o.after {
+        "copy-result" => { Desk.set_clipboard(result); .Mark { ok: true } }
+        "paste-result" => { Desk.set_clipboard(result); let _ = step("paste"); .Quiet }
+        "show-result" => .Result { text: result, paste: false }
+        "preview-result" => .Result { text: result, paste: true }
+        "show-status" => .Mark { ok: true }
+        "copy-selection" => { Desk.set_clipboard(text); .Quiet }
+        _ => { let _ = step(o.after); .Quiet }
+    }
+}
+
+/// One line that fits on a button.
+pub fn short(text: str) -> str {
+    let line = trimmed(text.replace("\n", " ").replace("\r", " ").replace("\t", " ")).to_owned()
+    if line.len() <= 60 { return line }
+    "${line[0..line.floor_char_boundary(57)]}…"
+}

@@ -1,0 +1,5 @@
+#popclip
+name: Look up
+url: https://example.com/?q=***&from={popclip bundle identifier}
+clean query: true
+excluded apps: [com.example.quiet]

@@ -1,0 +1,142 @@
+namespace popzlip
+
+const USAGE: str = "popzlip 0.3.0-blood
+
+Usage:
+  popzlip                          Run the app: select text anywhere to get the popup
+  popzlip --simulate <text>        Show the popup for <text> in the middle of the screen
+  popzlip --mcp                    Run the MCP server on stdio
+  popzlip config list              Print every setting
+  popzlip config get <key>         Print one setting
+  popzlip config set <key> <value> Change and save one setting
+  popzlip extensions               List the PopClip extensions and whether they can run
+  popzlip append <text>            Append <text> to the clipboard
+  popzlip actions <text>           Print the actions for <text> as JSON
+  popzlip bench-engine <n> <text>  Time the action engine over <n> runs
+  popzlip --version                Print the version
+
+Options:
+  --trace                          Print timing for each popup to stderr
+  --exit-after <ms>                Quit after <ms> (for benchmarks)
+  --press <n>                      Click popup button <n> after showing it (for tests)
+  --grab-delay <ms>                Wait <ms> after a selection before reading it (default 45)"
+
+priv fn out(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let _ = std.sys.Stdio.write_out_or_broken_pipe(std.bytes.of_str("$text\n"))?
+}
+
+priv fn complain(text: str) -> u8 needs { std.sys.Stdio } { std.sys.Stdio.eprintln(text); 1 }
+
+priv fn word(args: Vec<str>, i: u64) -> str { args.get(i) ?? "" }
+
+priv fn set_config(path: str, name: str, value: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let .Some(key) = Key.of(name) else { return complain("Unknown setting: $name") }
+    let c = load(path) ?? return complain("Cannot read $path. Fix or delete it, then set $name again.")
+    c.set(key, value)
+    save(path, c)?
+    out("Set $name = $value")?
+    0
+}
+
+priv fn config_command(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let path = config_path()
+    if word(args, 1) == "set" {
+        if args.len() < 4 { return complain("Usage: popzlip config set <key> <value>") }
+        return set_config(path, args[2], args[3])?
+    }
+    let c = load(path) ?? Config {}
+    match word(args, 1) {
+        "" | "list" => { for k in all_keys() { out("${k.name()} = ${c.get(k)}")? }; 0 }
+        "get" => {
+            let name = if args.len() > 2 { args[2].clone() } else { "search_engine" }
+            let .Some(key) = Key.of(name) else { return complain("Unknown setting: $name") }
+            out("$name = ${c.get(key)}")?
+            0
+        }
+        _ => complain("Unknown config command: ${args[1]}")
+    }
+}
+
+priv fn list_extensions() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let all = installed(extensions_path())
+    if all.is_empty() { out("No extensions. Put .popclipext folders or snippet files in ${extensions_path()}")? }
+    for e in all { for o in e.offers {
+        let name = if o.title.is_empty() || o.title == e.name { e.name.clone() } else { "${e.name}: ${o.title}" }
+        out(if o.how is .Cannot { why } { "no   $name, because $why" } else { "yes  $name" })?
+    } }
+}
+
+priv fn bench(args: Vec<str>) -> u8 needs { Gauge, std.sys.Stdio } fails { std.sys.IoError } {
+    let runs = std.num.parse_u64(word(args, 1)) ?? 100000
+    let text = if args.len() > 2 { args[2].clone() } else { "https://github.com/vercel-labs/scriptc" }
+    let ids: Vec<str> = []
+    for id in word(args, 3).split(",") { if !id.is_empty() { ids.push(id.clone()) } }
+    let total: u64 = 0
+    let from = Gauge.now_ms()
+    for _ in 0..runs { total += in_order(actions_for(text, true, ids), ids).len() }
+    let ms = Gauge.now_ms() - from
+    let n = std.num.max(runs, 1).to_f64()
+    out("{\"runs\":$runs,\"actions\":${total / std.num.max(runs, 1)},\"ns_per_op\":${ms * 1000000.0 / n},\"rss_mb\":${Gauge.memory_bytes() / 1048576.0}}")?
+    0
+}
+
+priv struct Parsed { options: Options, rest: Vec<str> }
+
+@derive(Copy, Show) priv struct BadFlag {}
+
+priv fn number(args: Vec<str>, i: u64) -> f64 fails { BadFlag } {
+    let n = std.num.parse_f64(word(args, i)) ?? fail BadFlag {}
+    if n >= 0.0 { n } else { fail BadFlag {} }
+}
+
+priv fn parse(args: Vec<str>) -> Parsed fails { BadFlag } {
+    let p = Parsed { options: Options {}, rest: [] }
+    let i: u64 = 0
+    while i < args.len() {
+        let arg = args[i].clone()
+        match arg {
+            "--trace" => p.options.trace = true
+            "--simulate" | "-s" => { i += 1; p.options.simulate = word(args, i) }
+            "--exit-after" => { i += 1; p.options.exit_after = number(args, i)? }
+            "--press" => { i += 1; p.options.press = .Some(number(args, i)?.to_i32()) }
+            "--grab-delay" => { i += 1; p.options.grab_delay = number(args, i)? }
+            _ => if arg.starts_with("--simulate=") { p.options.simulate = arg[11..arg.len()].clone() } else { p.rest.push(arg) }
+        }
+        i += 1
+    }
+    p
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    // Text for these commands may look like a flag, so they read their words untouched.
+    let first = word(args, 0)
+    let plain = first == "actions" || first == "append" || first == "config" || first == "bench-engine"
+    let parsed = if plain { Parsed { options: Options {}, rest: args.clone() } } else {
+        parse(args) ?? return complain("A flag needs a number of 0 or more. See popzlip --help.")
+    }
+    let Parsed { options, rest } = move parsed
+    provide { Mac, MacDesk, MacFront, MacGauge, MacHost } {
+        match word(rest, 0) {
+            "" => start(load(config_path()) ?? Config {}, installed(extensions_path()), move options)
+            "--mcp" => serve(load(config_path()) ?? Config {})?
+            "config" => return config_command(rest)?
+            "extensions" => list_extensions()?
+            "append" => {
+                let more = word(rest, 1)
+                Desk.set_clipboard(append_text(Desk.clipboard(), more))
+                out("Appended ${more.len()} bytes to the clipboard.")?
+            }
+            "actions" => {
+                let all: Vec<str> = []
+                for a in actions_for(word(rest, 1), true, []) { all.push(a.to_json()) }
+                out("[${std.text.join(all, ",")}]")?
+            }
+            "bench-engine" => return bench(rest)?
+            "--version" => out("0.3.0-blood")?
+            "--help" | "-h" => out(USAGE)?
+            _ => return complain("Unknown command: ${rest[0]}. See popzlip --help.")
+        }
+    }
+    0
+}

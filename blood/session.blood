@@ -1,0 +1,90 @@
+/// When the popup opens and closes, and when a selection may be read. Nothing here touches the Mac.
+namespace popzlip
+
+@derive(Copy, Eq, Hash, Show) pub enum Input { Down { x: f64, y: f64 }, Drag, Up { x: f64, y: f64, clicks: i32 }, Scroll, Key { code: i32 } }
+
+/// The left button. Drags belong to a press, so drags without one cannot be counted.
+@derive(Copy, Eq, Hash, Show) pub enum Press { Released, Held { x: f64, y: f64, drags: u8, in_popup: bool } }
+
+@derive(Copy, Eq, Hash, Show) pub enum Popup { Hidden, Shown { frame: Rect, turn: i32 } }
+
+@derive(Copy, Eq, Hash, Show) pub struct Session {
+    pub press: Press = .Released
+    pub popup: Popup = .Hidden
+    /// The one scheduled read that may still run.
+    pub grab: Option<i32> = .None
+    pub turn: i32 = 0
+}
+
+@derive(Copy, Eq, Hash, Show) pub struct Outcome { pub dismiss: bool = false, pub grab: Option<i32> = .None }
+
+const ESCAPE: i32 = 0x35
+const TURNS: i32 = 0x4000000
+
+priv fn next(turn: i32) -> i32 { (turn + 1) % TURNS }
+
+pub fn Session.is_shown(s: Session) -> bool { s.popup is .Shown { .. } }
+
+pub fn Session.on(mut s: Session, input: Input) -> Outcome {
+    let out = Outcome {}
+    match input {
+        .Down { x, y } => {
+            let in_popup = if s.popup is .Shown { frame, .. } { frame.holds(x, y) } else { false }
+            out.dismiss = s.is_shown() && !in_popup
+            s.press = .Held { x, y, drags: 0, in_popup }
+            s.grab = .None
+        }
+        .Drag => if s.press is .Held { x, y, drags, in_popup } {
+            s.press = .Held { x, y, drags: if drags < 2 { drags + 1 } else { drags }, in_popup }
+        }
+        .Up { x, y, clicks } => {
+            let was = s.press
+            s.press = .Released
+            if was is .Held { x: from_x, y: from_y, drags, in_popup } {
+                let dx = x - from_x
+                let dy = y - from_y
+                let selected = clicks >= 2 || (drags >= 2 && dx * dx + dy * dy >= 16.0)
+                if selected && !in_popup {
+                    s.turn = next(s.turn)
+                    s.grab = .Some(s.turn)
+                    out.grab = s.grab
+                }
+            }
+        }
+        .Scroll => out.dismiss = s.is_shown()
+        .Key { code } => out.dismiss = code == ESCAPE && s.is_shown()
+    }
+    out
+}
+
+/// True once for the newest selection, and never after a new press.
+pub fn Session.take_grab(mut s: Session, turn: i32) -> bool {
+    if s.grab != .Some(turn) { return false }
+    s.grab = .None
+    true
+}
+
+pub fn Session.show(mut s: Session, frame: Rect) -> i32 {
+    s.turn = next(s.turn)
+    s.popup = .Shown { frame, turn: s.turn }
+    s.turn
+}
+
+pub fn Session.hide(mut s: Session) { s.popup = .Hidden }
+
+pub fn Session.is_showing(s: Session, turn: i32) -> bool { if s.popup is .Shown { turn: now, .. } { now == turn } else { false } }
+
+@derive(Copy, Eq, Hash, Show) pub enum Timer { Grab { turn: i32 }, Exit, Press, Unwatched { turn: i32 }, Retry, Faded { turn: i32 } }
+
+/// One number, because the Mac's timers carry only that.
+pub fn Timer.id(t: Timer) -> i32 {
+    match t { .Grab { turn } => 1 + 16 * turn, .Exit => 2, .Press => 3, .Unwatched { turn } => 4 + 16 * turn, .Retry => 5, .Faded { turn } => 6 + 16 * turn }
+}
+
+pub fn Timer.of(id: i32) -> Option<Timer> {
+    let turn = id / 16
+    match id % 16 {
+        1 => .Some(.Grab { turn }), 2 => .Some(.Exit), 3 => .Some(.Press), 4 => .Some(.Unwatched { turn }), 5 => .Some(.Retry), 6 => .Some(.Faded { turn })
+        _ => .None
+    }
+}

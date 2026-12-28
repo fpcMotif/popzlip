@@ -1,0 +1,119 @@
+namespace popzlip
+
+@derive(Copy, Eq) priv enum Op { Add, Sub, Mul, Div, Mod, Pow, Open }
+
+priv fn op_of(c: u8) -> Option<Op> {
+    match c {
+        '+' => .Some(.Add), '-' => .Some(.Sub), '*' => .Some(.Mul), '/' => .Some(.Div)
+        '%' => .Some(.Mod), '^' => .Some(.Pow), _ => .None
+    }
+}
+
+priv fn Op.rank(op: Op) -> u8 {
+    match op { .Open => 0, .Add => 1, .Sub => 1, .Mul => 2, .Div => 2, .Mod => 2, .Pow => 3 }
+}
+
+priv fn apply(mut values: Vec<f64>, op: Op) -> Option<()> {
+    let b = values.pop() ?? return .None
+    let a = values.pop() ?? return .None
+    values.push(match op {
+        .Add => a + b
+        .Sub => a - b
+        .Mul => a * b
+        .Div => if b == 0.0 { return .None } else { a / b }
+        .Mod => a - b * std.f64.floor(a / b)
+        .Pow => std.f64.pow(a, b)
+        .Open => return .None
+    })
+    .Some(())
+}
+
+priv fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+priv fn byte_at(text: str, at: u64) -> u8 { if at < text.len() { text.byte(at) } else { 0 } }
+
+priv fn number_end(text: str, start: u64) -> u64 {
+    let i = if text.byte(start) == '-' { start + 1 } else { start }
+    let dot = false
+    while i < text.len() {
+        let c = text.byte(i)
+        if c == '.' && !dot { dot = true } else if !is_digit(c) { break }
+        i += 1
+    }
+    i
+}
+
+priv fn looks_like_math(text: str) -> bool {
+    let has_op = false
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if op_of(c).is_some() { has_op = true }
+        else if !is_digit(c) && c != '.' && c != '(' && c != ')' && c != ' ' && c != '\t' { return false }
+    }
+    has_op
+}
+
+/// The value of an arithmetic expression, or nothing when the text is not one.
+pub fn evaluate(source: str) -> Option<f64> {
+    let text = trimmed(source).to_owned()
+    if !looks_like_math(text) { return .None }
+    let values: Vec<f64> = []
+    let ops: Vec<Op> = []
+    let want_value = true
+    let i: u64 = 0
+    while i < text.len() {
+        let c = text.byte(i)
+        let next = byte_at(text, i + 1)
+        if c == ' ' || c == '\t' { i += 1; continue }
+        let starts_number = is_digit(c) || (c == '.' && is_digit(next)) || (c == '-' && want_value && (is_digit(next) || next == '.'))
+        if starts_number {
+            let end = number_end(text, i)
+            values.push(std.num.parse_f64(text[i..end]) ?? return .None)
+            want_value = false
+            i = end
+            continue
+        }
+        i += 1
+        if c == '(' { ops.push(.Open); want_value = true; continue }
+        if c == ')' {
+            want_value = false
+            while true {
+                let top = ops.pop() ?? return .None
+                if top == .Open { break }
+                apply(mut values, top)?
+            }
+            continue
+        }
+        let op = op_of(c)?
+        want_value = true
+        while !ops.is_empty() && ops[ops.len() - 1].rank() >= op.rank() {
+            let top = ops.pop() ?? return .None
+            apply(mut values, top)?
+        }
+        ops.push(op)
+    }
+    while !ops.is_empty() {
+        let top = ops.pop() ?? return .None
+        apply(mut values, top)?
+    }
+    if values.len() == 1 { .Some(values[0]) } else { .None }
+}
+
+/// Whole numbers in full, like JavaScript: 1e+21 is the first one that gets an exponent.
+priv fn whole_text(x: f64) -> str {
+    if x == 0.0 { return "0" }
+    let shown = "$x"
+    if shown.contains("inf") { return if x > 0.0 { "Infinity" } else { "-Infinity" } }
+    let .Some(e) = index_of(shown, "e") else { return shown.replace(".0", "") }
+    let power = std.num.parse_u64(shown[e + 1..shown.len()]) ?? 0
+    if power > 20 { return "${shown[0..e]}e+$power" }
+    let digits = shown[0..e].clone().replace(".", "")
+    let sign: u64 = if x < 0.0 { 1 } else { 0 }
+    let have = digits.len() - sign
+    digits.push(std.text.repeat("0", power + 1 - have))
+    digits
+}
+
+pub fn result_text(x: f64) -> str {
+    if std.f64.round(x) == x { "= ${whole_text(x)}" } else { "= ${std.text.fmt_f64_fixed(x, 4)}" }
+}

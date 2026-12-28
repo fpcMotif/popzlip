@@ -1,0 +1,68 @@
+namespace popzlip
+
+@derive(Copy, Eq, Hash, Show) pub struct Rect { pub x: f64, pub y: f64, pub w: f64, pub h: f64 }
+
+pub fn Rect.holds(r: Rect, x: f64, y: f64) -> bool { x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h }
+
+@derive(Copy) pub struct Color { pub r: f64, pub g: f64, pub b: f64, pub a: f64 }
+
+@derive(Copy) pub struct Theme { pub label: Color, pub line: Color }
+
+pub const FONT: f64 = 13.0
+pub const HEIGHT: f64 = 30.0
+const PADDING: f64 = 11.0
+const MIN_WIDTH: f64 = 72.0
+const INSET: f64 = 3.0
+const GAP: f64 = 8.0
+
+pub fn theme(name: str) -> Theme {
+    if name == "light" {
+        return Theme {
+            label: Color { r: 0.1, g: 0.11, b: 0.13, a: 1.0 }
+            line: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.12 }
+        }
+    }
+    Theme {
+        label: Color { r: 1.0, g: 1.0, b: 1.0, a: 0.95 }
+        line: Color { r: 1.0, g: 1.0, b: 1.0, a: 0.16 }
+    }
+}
+
+pub struct Layout { pub width: f64, pub buttons: Vec<Rect>, pub lines: Vec<Rect> }
+
+/// Buttons from left to right, with a line between them. The last one grows to reach the minimum width.
+pub fn layout(label_widths: Vec<f64>) -> Layout {
+    let out = Layout { width: MIN_WIDTH, buttons: [], lines: [] }
+    let h = HEIGHT - INSET * 2.0
+    let x = INSET
+    for w in label_widths {
+        if !out.buttons.is_empty() {
+            out.lines.push(Rect { x, y: INSET + 5.0, w: 1.0, h: h - 10.0 })
+            x += 1.0
+        }
+        let full = w + PADDING * 2.0
+        out.buttons.push(Rect { x, y: INSET, w: full, h })
+        x += full
+    }
+    let end = x + INSET
+    if end >= MIN_WIDTH { out.width = end }
+    else if !out.buttons.is_empty() {
+        let last = out.buttons.len() - 1
+        out.buttons[last].w += MIN_WIDTH - end
+    }
+    out
+}
+
+@derive(Copy) pub struct Screen { pub w: f64, pub h: f64, pub menu_bar: f64, pub margin: f64 }
+
+/// Above the selection and centred on it; below when the menu bar is in the way.
+pub fn place(sel: Rect, w: f64, h: f64, screen: Screen) -> Rect {
+    let x = sel.x + (sel.w - w) / 2.0
+    if x < screen.margin { x = screen.margin }
+    else if x + w > screen.w - screen.margin { x = screen.w - screen.margin - w }
+    let above = sel.y - h - GAP
+    if above >= screen.menu_bar + screen.margin { return Rect { x, y: above, w, h } }
+    let y = sel.y + sel.h + GAP
+    if y + h > screen.h - screen.margin { y = screen.h - screen.margin - h }
+    Rect { x, y, w, h }
+}

@@ -1,0 +1,413 @@
+/// PopClip extensions: what one offers, when it applies to a selection, and which of them popzlip can run.
+/// Those that need JavaScript are listed with a reason and never shown as buttons.
+namespace popzlip
+
+@derive(Copy, Eq, Show) pub enum Stroke { Press { key: i32, flags: i32 }, Wait { ms: f64 } }
+
+@derive(Eq, Show) pub enum How {
+    Link { url: str, plus: bool, tidy: bool }
+    Service { name: str }
+    Keys { strokes: Vec<Stroke> }
+    /// `file` is a path, or empty when the script itself is in `source`. `input` names the value sent to stdin.
+    Script { words: Vec<str>, file: str, source: str, input: str }
+    AppleScript { file: str, source: str, handler: str, parameters: Vec<str> }
+    Cannot { why: str }
+}
+
+pub struct Offer {
+    pub title: str
+    pub how: How
+    pub needs: Vec<str>
+    pub regex: str
+    pub before: str
+    pub after: str
+    pub only_in: Vec<str>
+    pub not_in: Vec<str>
+}
+
+pub struct Extension { pub name: str, pub id: str, pub folder: str, pub options: Vec<(str, str)>, pub offers: Vec<Offer> }
+
+/// The selection an extension works on. `text` is the part that its requirements or regex picked.
+pub struct Choice { pub text: str, pub full: str, pub app_id: str, pub app_name: str }
+
+const NEEDS_JS: str = "it needs JavaScript"
+
+// PopClip ignores case, spaces, dashes and underscores in names, drops a leading "extension" or "option", and accepts old names.
+priv fn canonical(raw: str) -> str {
+    let key = std.text.ascii_lower_str(raw).replace(" ", "").replace("-", "").replace("_", "")
+    for old in ["extension", "option"] {
+        if !key.starts_with(old) || key.len() == old.len() || raw.len() <= old.len() { continue }
+        let next = raw.byte(old.len())
+        if next == ' ' || next == '-' || next == '_' || (next >= 'A' && next <= 'Z') { key = key[old.len()..key.len()].clone() }
+    }
+    match key {
+        "id" => "identifier", "regularexpression" => "regex", "scriptinterpreter" => "interpreter", "params" => "parameters"
+        "blockedapps" => "excludedapps", "passhtml" => "capturehtml", "requiredsoftwareversion" => "popclipversion"
+        "js" => "javascript", "jsfile" => "javascriptfile", "lang" => "language"
+        _ => key.clone()
+    }
+}
+
+priv fn tidy(n: Node) -> Node {
+    match n {
+        .Text { .. } => n.clone()
+        .List { items } => .List { items: [tidy(i) for i in items] }
+        .Table { rows } => .Table { rows: [(canonical(k), tidy(v)) for (k, v) in rows] }
+    }
+}
+
+priv fn yes(value: str) -> bool { value == "true" || value == "1" || value == "yes" }
+
+priv fn cannot(why: str) -> How { .Cannot { why: why.clone() } }
+
+/// Settings from a file named `file` inside `folder`. `script` is the file itself when it is a script with settings in comments.
+pub fn Extension.from_node(raw: Node, folder: str, script: str) -> Extension {
+    let root = tidy(raw)
+    let options: Vec<(str, str)> = []
+    for o in root.many("options") {
+        let values = o.texts("values")
+        let set = o.get("defaultvalue")
+        let kind = o.text("type")
+        let value = if set is .Some(.Text { s }) { s.clone() } else if kind == "boolean" { "true" } else if values.len() > 0 { values[0].clone() } else { "" }
+        let shown = if kind == "boolean" { if yes(value) { "1" } else { "0" } } else { value }
+        options.push((std.text.ascii_lower_str(o.text("identifier")), shown))
+    }
+    let name = root.text("name")
+    let id = root.text("identifier")
+    let e = Extension { name: if name.is_empty() { leaf(folder) } else { name.clone() }, id: if id.is_empty() { name } else { id }, folder: folder.clone(), options, offers: [] }
+    let parts = root.many("actions")
+    if parts.is_empty() { parts = root.many("action") }
+    if parts.is_empty() { parts.push(.Table { rows: [] }) }
+    for part in parts {
+        let o = offer(part, root, e, script)
+        if o.how is .Script { .. } | .AppleScript { .. } | .Link { .. } && e.unknown(o.how) is .Some(what) { o.how = cannot("it needs \"$what\"") }
+        for need in o.needs { if o.how is .Cannot { .. } { break } else if !is_known_need(need) { o.how = cannot("popzlip cannot check \"$need\"") } }
+        e.offers.push(o)
+    }
+    e
+}
+
+priv fn pick(part: Node, root: Node, key: str) -> Node { part.get(key) ?? root.get(key) ?? Node.Text { s: "" } }
+
+priv fn pick_text(part: Node, root: Node, key: str) -> str { if pick(part, root, key) is .Text { s } { s.clone() } else { "" } }
+
+priv fn pick_texts(part: Node, root: Node, key: str) -> Vec<str> {
+    if part.get(key).is_some() { part.texts(key) } else { root.texts(key) }
+}
+
+priv fn offer(part: Node, root: Node, e: Extension, script: str) -> Offer {
+    let title = part.text("title")
+    let given = part.get("requirements").is_some() || root.get("requirements").is_some()
+    Offer {
+        title: if !title.is_empty() { title } else if !root.text("title").is_empty() { root.text("title") } else { e.name.clone() }
+        how: how_of(part, root, e.folder, script)
+        needs: if given { pick_texts(part, root, "requirements") } else { ["text"] }
+        regex: pick_text(part, root, "regex")
+        before: pick_text(part, root, "before")
+        after: pick_text(part, root, "after")
+        only_in: pick_texts(part, root, "requiredapps")
+        not_in: pick_texts(part, root, "excludedapps")
+    }
+}
+
+/// The action's own settings come first, so that one action can differ from the rest of its extension.
+priv fn how_of(part: Node, root: Node, folder: str, script: str) -> How {
+    if yes(pick_text(part, root, "capturehtml")) || yes(pick_text(part, root, "capturertf")) { return cannot("it needs the selection's formatting") }
+    let own = how_in(part, part, root, folder)
+    if own is .Some(how) { return how.clone() }
+    if !script.is_empty() { return script_how(part, root, script) }
+    how_in(root, part, root, folder) ?? cannot("it has no action that popzlip knows")
+}
+
+priv fn leaf(path: str) -> str { let parts = path.split("/"); parts[parts.len() - 1].clone() }
+
+priv fn inside(folder: str, file: str) -> str { std.path.join(folder, trimmed(file).to_owned()) }
+
+priv fn how_in(n: Node, part: Node, root: Node, folder: str) -> Option<How> {
+    for key in ["javascript", "javascriptfile", "module"] { if n.get(key).is_some() { return .Some(cannot(NEEDS_JS)) } }
+    if n.get("submenu").is_some() { return .Some(cannot("it opens a submenu")) }
+    if n.get("shortcutname").is_some() { return .Some(cannot("it runs a Shortcut")) }
+    let url = n.text("url")
+    if !url.is_empty() {
+        return .Some(.Link { url, plus: yes(pick_text(part, root, "spacesasplus")), tidy: yes(pick_text(part, root, "cleanquery")) })
+    }
+    let service = n.text("servicename")
+    if !service.is_empty() { return .Some(.Service { name: service }) }
+    for key in ["keycombo", "keycombos"] {
+        if n.get(key).is_none() { continue }
+        let strokes: Vec<Stroke> = []
+        for one in n.many(key) {
+            if stroke_of(one) is .Some(s) { strokes.push(s) } else { return .Some(cannot("popzlip does not know one of its keys")) }
+        }
+        return .Some(.Keys { strokes })
+    }
+    let words = split_words(pick_text(part, root, "interpreter"))
+    let input = pick_text(part, root, "stdin")
+    let file = n.text("shellscriptfile")
+    let source = n.text("shellscript")
+    if !file.is_empty() || !source.is_empty() {
+        return .Some(.Script { words, file: if file.is_empty() { "" } else { inside(folder, file) }, source, input })
+    }
+    let call = pick(part, root, "applescriptcall")
+    let script = n.text("applescript")
+    let path = n.text("applescriptfile")
+    if path.is_empty() && script.is_empty() { path = call.text("file") }
+    if script.is_empty() && path.is_empty() { return .None }
+    let handler = call.text("handler")
+    .Some(.AppleScript { file: if path.is_empty() { "" } else { inside(folder, path) }, source: script, handler, parameters: call.texts("parameters") })
+}
+
+/// A script that carries its settings in comments. Its language comes from the settings or from the file's own name.
+priv fn script_how(part: Node, root: Node, script: str) -> How {
+    let language = std.text.ascii_lower_str(root.text("language"))
+    let words = split_words(root.text("interpreter"))
+    if language == "applescript" || script.ends_with(".applescript") {
+        return .AppleScript { file: script.clone(), source: "", handler: "", parameters: [] }
+    }
+    if language == "javascript" || language == "typescript" || script.ends_with(".js") || script.ends_with(".ts") || root.get("module").is_some() { return cannot(NEEDS_JS) }
+    .Script { words, file: script.clone(), source: "", input: pick_text(part, root, "stdin") }
+}
+
+pub fn split_words(text: str) -> Vec<str> { [w.clone() for w in text.replace("\t", " ").split(" ") if !w.is_empty()] }
+
+priv const KEYS: str = "a0 s1 d2 f3 h4 g5 z6 x7 c8 v9 b11 q12 w13 e14 r15 y16 t17 118 219 320 421 622 523 =24 925 726 -27 828 029 ]30 o31 u32 [33 i34 p35 l37 j38 '39 k40 ;41 \\42 ,43 /44 n45 m46 .47 `50"
+
+priv fn key_code(name: str) -> Option<i32> {
+    let code: i32 = match name {
+        "return" => 36, "tab" => 48, "space" => 49, "delete" | "backspace" => 51, "escape" => 53, "forwarddelete" => 117
+        "left" => 123, "right" => 124, "down" => 125, "up" => 126, "home" => 115, "end" => 119, "pageup" => 116, "pagedown" => 121
+        "f1" => 122, "f2" => 120, "f3" => 99, "f4" => 118, "f5" => 96, "f6" => 97, "f7" => 98, "f8" => 100, "f9" => 101, "f10" => 109
+        "f11" => 103, "f12" => 111, _ => -1
+    }
+    if code >= 0 { return .Some(code) }
+    if name.starts_with("0x") && name.len() > 2 && name.len() < 5 { return if hex_of(name, 2, name.len() - 2) is .Some(n) { .Some(n.to_i32()) } else { .None } }
+    // Where each key is on an American keyboard, as macOS numbers them.
+    if name.len() == 1 { for one in KEYS.split(" ") { if one.starts_with(name) { return .Some((std.num.parse_i64(one[1..one.len()]) ?? return .None).to_i32()) } } }
+    .None
+}
+
+const SHIFT: i32 = 0x20000
+const CONTROL: i32 = 0x40000
+const OPTION: i32 = 0x80000
+pub const COMMAND: i32 = 0x100000
+
+/// `option shift command 1`, `wait 100`, or the older table with a key and a number for the modifiers.
+priv fn stroke_of(n: Node) -> Option<Stroke> {
+    if n is .Text { s } {
+        let words = split_words(std.text.ascii_lower_str(s))
+        if words.len() == 2 && words[0] == "wait" { return .Some(.Wait { ms: std.num.parse_f64(words[1]) ?? return .None }) }
+        let flags: i32 = 0
+        for i in 0..words.len() {
+            match words[i] {
+                "command" | "cmd" => flags |= COMMAND, "option" | "opt" => flags |= OPTION, "control" | "ctrl" => flags |= CONTROL
+                "shift" => flags |= SHIFT
+                _ => return if i + 1 == words.len() && key_code(words[i]) is .Some(key) { .Some(.Press { key, flags }) } else { .None }
+            }
+        }
+        return .None
+    }
+    let flags = (std.num.parse_i64(n.text("modifiers")) ?? 0).to_i32()
+    let code = n.text("keycode")
+    let key = if code.is_empty() { key_code(std.text.ascii_lower_str(n.text("keychar"))) ?? return .None } else { (std.num.parse_i64(code) ?? return .None).to_i32() }
+    .Some(.Press { key, flags })
+}
+
+/// The value PopClip gives a script under this name, or nothing when popzlip does not have it.
+pub fn Extension.value(e: Extension, name: str, c: Choice) -> Option<str> {
+    let key = std.text.ascii_lower_str(name).replace("_", " ")
+    if key.starts_with("option ") {
+        for (id, value) in e.options { if id.replace("_", " ") == key[7..key.len()] { return .Some(value.clone()) } }
+        return .Some("")
+    }
+    match key {
+        "text" => .Some(c.text.clone())
+        "full text" => .Some(c.full.clone())
+        "urlencoded text" => .Some(percent(c.text))
+        "bundle identifier" => .Some(c.app_id.clone())
+        "app name" => .Some(c.app_name.clone())
+        "extension identifier" => .Some(e.id.clone())
+        _ => .None
+    }
+}
+
+pub fn percent(text: str) -> str { url_encode(text).replace("+", "%20") }
+
+/// Puts values in place of `{popclip name}`, and in links also of `***`. What it puts in is never read again.
+pub fn Extension.fill(e: Extension, template: str, c: Choice, stars: bool, encode: str -> str) -> str {
+    let out = ""
+    let at: u64 = 0
+    while at < template.len() {
+        let open = template.find_from("{popclip ", at) ?? template.len()
+        let star = if stars { template.find_from("***", at) ?? template.len() } else { template.len() }
+        let next = std.num.min(open, star)
+        out.push(template[at..next])
+        if next == template.len() { break }
+        if star < open {
+            out.push(encode(c.text))
+            at = star + 3
+            continue
+        }
+        let end = template.find_from("}", open) ?? template.len()
+        if end == template.len() { out.push(template[open..end]); break }
+        out.push(encode(e.value(template[open + 9..end], c) ?? ""))
+        at = end + 1
+    }
+    out
+}
+
+/// The first value an action asks for that popzlip does not have.
+priv fn Extension.unknown(e: Extension, how: How) -> Option<str> {
+    let empty = Choice { text: "", full: "", app_id: "", app_name: "" }
+    let names: Vec<str> = []
+    let template = match how { .Link { url, .. } => url.clone(), .AppleScript { source, .. } => source.clone(), _ => "" }
+    if how is .AppleScript { parameters, .. } { for p in parameters { names.push(p.clone()) } }
+    if how is .Script { input, .. } && !input.is_empty() { names.push(input.clone()) }
+    for piece in template.split("{popclip ") { if template != piece { names.push(piece.split("}")[0].clone()) } }
+    if !template.starts_with("{popclip ") && template.contains("{popclip ") { names = names.slice(1, names.len()) }
+    for n in names { if !n.is_empty() && e.value(n, empty).is_none() { return .Some(n.clone()) } }
+    .None
+}
+
+pub enum Found { No, BadPattern, At { from: u64, to: u64 } }
+
+/// What running an extension needs from the Mac.
+pub service Host {
+    /// The bundle identifier and the name of the app in front.
+    fn app() -> (str, str);
+    fn find(pattern: str, text: str) -> Found;
+    /// Starts a program and returns its number, or nothing. Its end arrives as an event.
+    fn start(words: Vec<str>, env: Vec<str>, input: str, folder: str) -> Option<i32>;
+    /// What the program printed. It can be asked once.
+    fn output(id: i32) -> str;
+    fn press(key: i32, flags: i32);
+    fn service(name: str, text: str) -> bool;
+}
+
+priv fn is_known_need(raw: str) -> bool {
+    let need = std.text.ascii_lower_str(raw).replace("!", "")
+    let names: Vec<str> = ["text", "copy", "cut", "paste", "url", "urls", "httpurl", "httpurls", "isurl", "email", "emails", "path"]
+    names.contains(need) || (need.starts_with("option-") && need.contains("="))
+}
+
+priv fn urls_in(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in text.replace("\t", " ").replace("\r", " ").replace("\n", " ").split(" ") {
+        for mark in ["https://", "http://"] {
+            if index_of(line, mark) is .Some(at) {
+                let end = line.len()
+                while end > at && std.text.is_ascii(line[end - 1..end]) && ".,;:!?)>]\"'".contains(line[end - 1..end]) { end -= 1 }
+                if end > at + mark.len() { out.push(line[at..end].clone()) }
+                break
+            }
+        }
+    }
+    out
+}
+
+priv fn emails_in(text: str) -> Vec<str> { [w.clone() for w in split_words(text.replace("\n", " ").replace(",", " ").replace(";", " ")) if is_email(w)] }
+
+/// The text the action would get, or nothing when it does not apply here.
+pub fn Extension.takes(e: Extension, o: Offer, c: Choice) -> Option<str> needs { Host } {
+    if o.how is .Cannot { .. } { return .None }
+    if !o.only_in.is_empty() && !o.only_in.contains(c.app_id) { return .None }
+    if o.not_in.contains(c.app_id) { return .None }
+    let text = c.full.clone()
+    for raw in o.needs {
+        let need = std.text.ascii_lower_str(raw)
+        let unwanted = need.starts_with("!")
+        if unwanted { need = need[1..need.len()].clone() }
+        let part: Option<str> = match need {
+            "text" | "copy" => if trimmed(text).is_empty() { .None } else { .Some(text.clone()) }
+            // popzlip cannot ask an app whether it takes text, so it offers these always.
+            "cut" | "paste" => .Some(text.clone())
+            "url" | "httpurl" => { let all = urls_in(text); if all.len() == 1 { .Some(all[0].clone()) } else { .None } }
+            "urls" | "httpurls" => { let all = urls_in(text); if all.is_empty() { .None } else { .Some(std.text.join(all, "\n")) } }
+            "isurl" => { let all = urls_in(text); if all.len() == 1 && all[0] == trimmed(text) { .Some(all[0].clone()) } else { .None } }
+            "email" => { let all = emails_in(text); if all.len() == 1 { .Some(all[0].clone()) } else { .None } }
+            "emails" => { let all = emails_in(text); if all.is_empty() { .None } else { .Some(std.text.join(all, "\n")) } }
+            "path" => { let t = trimmed(text).to_owned(); if t.starts_with("/") || t.starts_with("~/") { .Some(t) } else { .None } }
+            _ => {
+                let eq = index_of(need, "=") ?? return .None
+                if !need.starts_with("option-") { return .None }
+                let now = e.value("option ${need[7..eq]}", c) ?? ""
+                if std.text.ascii_lower_str(now) == need[eq + 1..need.len()] { .Some(text.clone()) } else { .None }
+            }
+        }
+        if part.is_some() == unwanted { return .None }
+        if !unwanted && part is .Some(p) { text = p.clone() }
+    }
+    if o.regex.is_empty() { return .Some(text) }
+    if Host.find(o.regex, text) is .At { from, to } { .Some(text[from..to].clone()) } else { .None }
+}
+
+/// Settings in the comments at the top of a script, starting at a `#popclip` line. The same line without comments after it starts plain YAML.
+priv fn header_of(text: str) -> Option<str> {
+    let lines = text.lines()
+    for i in 0..lines.len() {
+        let line = trimmed(lines[i]).to_owned()
+        if line.is_empty() || line.starts_with("#!") { continue }
+        let mark = if line.starts_with("//") { "//" } else if line.starts_with("--") { "--" } else if line.starts_with("#") { "#" } else { return .None }
+        let word = std.text.ascii_lower_str(trimmed(line[mark.len()..line.len()]).to_owned())
+        if word.starts_with("#") { word = trimmed(word[1..word.len()]).to_owned() } else if mark != "#" { continue }
+        if !word.starts_with("popclip") || word.starts_with("popclip version") || word.starts_with("popclipversion") { continue }
+        let out = ""
+        let k = i + 1
+        while k < lines.len() && lines[k].starts_with(mark) {
+            let rest = lines[k][mark.len()..lines[k].len()]
+            out.push(if rest.starts_with(" ") { rest[1..rest.len()] } else { rest[0..rest.len()] })
+            out.push("\n")
+            k += 1
+        }
+        return .Some(out)
+    }
+    .None
+}
+
+/// The words after `#!`, when a script starts with them.
+pub fn shebang(text: str) -> Vec<str> {
+    if !text.starts_with("#!") { return [] }
+    split_words(trimmed(text[2..index_of(text, "\n") ?? text.len()]).to_owned())
+}
+
+priv fn broken(path: str, why: str) -> Extension {
+    let o = Offer { title: "", how: cannot(why), needs: [], regex: "", before: "", after: "", only_in: [], not_in: [] }
+    Extension { name: leaf(path), id: "", folder: path.clone(), options: [], offers: [o] }
+}
+
+pub fn read_extension(folder: str, file: str) -> Extension needs { std.sys.Fs } {
+    let path = std.path.join(folder, file)
+    let base = if folder.ends_with(".popclipext") { folder.clone() } else { path.clone() }
+    let text = std.sys.Fs.read_text(path) ?? return broken(base, if file == "Config" { "it has no Config file" } else { "popzlip cannot read it as text" })
+    let plain = file.ends_with(".yaml") || file.ends_with(".yml") || file.ends_with(".json") || file.ends_with(".plist")
+    let header = if plain { "" } else { header_of(text) ?? return broken(base, if file.ends_with(".js") || file.ends_with(".ts") { NEEDS_JS } else { "there is no #popclip line at its top" }) }
+    let script = !trimmed(header).is_empty()
+    let node = try { if file.ends_with(".plist") { parse_plist(text)? } else { parse_yaml(if script { header } else { text })? } }
+        catch { Unreadable { line } => return broken(base, "popzlip cannot read line $line of its settings") }
+    let e = Extension.from_node(node, folder, if script { path } else { "" })
+    for o in mut e.offers {
+        // A script without an interpreter names one itself, or is a plain shell script.
+        if o.how is .Script { words, file, source, input } && words.is_empty() {
+            let body = if file.is_empty() { source.clone() } else { std.sys.Fs.read_text(file) ?? "" }
+            let own = shebang(body)
+            if own.is_empty() { own.push("/bin/sh") }
+            o.how = .Script { words: own, file: file.clone(), source: source.clone(), input: input.clone() }
+        }
+    }
+    e
+}
+
+/// Every extension in the folder, by name. A folder ending in .popclipext holds a file called Config.
+pub fn installed(folder: str) -> Vec<Extension> needs { std.sys.Fs } {
+    let entries = std.sys.Fs.list(folder) ?? []
+    let names = [e.name.clone() for e in entries if !e.name.starts_with(".")]
+    names.sort()
+    let out: Vec<Extension> = []
+    for name in names {
+        let path = std.path.join(folder, name)
+        if !name.ends_with(".popclipext") { out.push(read_extension(folder, name)); continue }
+        let configs = [f.name.clone() for f in std.sys.Fs.list(path) ?? [] if f.name.starts_with("Config.") || f.name == "Config"]
+        configs.sort()
+        out.push(read_extension(path, if configs.is_empty() { "Config" } else { configs[configs.len() - 1].clone() }))
+    }
+    out
+}

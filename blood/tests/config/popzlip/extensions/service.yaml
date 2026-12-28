@@ -1,0 +1,4 @@
+#popclip
+name: Service
+service name: Note/New
+before: copy
