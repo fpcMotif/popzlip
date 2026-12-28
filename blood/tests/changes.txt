@@ -1,0 +1,31 @@
+access
+grant
+wait 1100
+access
+ax Hello
+down 100 500
+up 100 500 2
+save extensions.json {"Capitals.popclipext":{"options":{"end-mark":"?"}},"A tick.yaml":{"on":false}}
+save config.json {"theme":"light"}
+changed
+key 0
+key 53
+down 100 500
+up 100 500 2
+wait 100
+click 4
+save extensions.json {"Capitals.popclipext":{"on":false}}
+changed
+tasks
+wait 100
+key 53
+simulate
+key 53
+save extensions.json {
+changed
+simulate
+key 53
+save extensions.json {}
+save config.json {
+changed
+simulate

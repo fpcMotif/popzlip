@@ -121,7 +121,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std
     let Parsed { options, rest } = move parsed
     provide { Mac, MacDesk, MacFront, MacGauge, MacHost } {
         match word(rest, 0) {
-            "" => start(load(config_path()) ?? Config {}, active(), move options)
+            "" => start(move options)
             "--mcp" => serve(load(config_path()) ?? Config {})?
             "config" => return config_command(rest)?
             "extensions" => list_extensions()?

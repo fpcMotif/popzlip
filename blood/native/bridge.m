@@ -2,8 +2,9 @@
 // Blood takes them out one at a time, so Blood never runs inside a callback and keeps all of its state on its own stack.
 #include "../../scriptc/native/shim.m"
 #include "program.h"
+#include <notify.h>
 
-enum { PZB_TIMER = 10, PZB_CLICK = 11, PZB_SIMULATE = 12, PZB_TASK = 13 };
+enum { PZB_TIMER = 10, PZB_CLICK = 11, PZB_SIMULATE = 12, PZB_TASK = 13, PZB_CHANGED = 14 };
 
 typedef struct {
     double kind, x, y, detail;
@@ -48,10 +49,42 @@ static void pzb_on_simulate(int32_t id, void *ctx) {
     pzb_put(PZB_SIMULATE, 0, 0, id);
 }
 
+static const char *pzb_channel(const char *name) {
+    return [NSString stringWithFormat:@"user.uid.%u.com.fpc.popzlip.blood.%s", getuid(), name].UTF8String;
+}
+
+void pzb_tell_changed(void) {
+    @autoreleasepool { notify_post(pzb_channel("changed")); }
+}
+
+void pzb_report(int32_t access) {
+    static int token = NOTIFY_TOKEN_INVALID;
+    @autoreleasepool {
+        if (token == NOTIFY_TOKEN_INVALID) notify_register_check(pzb_channel("access"), &token);
+        notify_set_state(token, (uint64_t)access);
+    }
+}
+
+int32_t pzb_reported(void) {
+    int token = NOTIFY_TOKEN_INVALID;
+    uint64_t access = 0;
+    @autoreleasepool {
+        if (notify_register_check(pzb_channel("access"), &token) != NOTIFY_STATUS_OK) return 0;
+        notify_get_state(token, &access);
+        notify_cancel(token);
+    }
+    return (int32_t)access;
+}
+
 void pzb_listen(void) {
+    static int token = NOTIFY_TOKEN_INVALID;
     pz_set_timer_handler(pzb_on_timer, NULL);
     pz_set_click_handler(pzb_on_click, NULL);
     pz_set_simulate_handler(pzb_on_simulate, NULL);
+    notify_register_dispatch(pzb_channel("changed"), &token, dispatch_get_main_queue(), ^(int changed) {
+        (void)changed;
+        pzb_put(PZB_CHANGED, 0, 0, 0);
+    });
 }
 
 bool pzb_watch(void) {
@@ -81,8 +114,7 @@ void pzb_next_event(double *out) {
 
 // Liquid Glass behind the shim's buttons on macOS 26, and the system's blurred material before it. The glass class is
 // looked up by name so that an older SDK can still build this. Call it once, after pz_panel_create.
-void pzb_panel_glass(double radius, bool dark) {
-    g_panel.appearance = [NSAppearance appearanceNamed:dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
+void pzb_panel_glass(double radius) {
     g_panel_content.layer.backgroundColor = NSColor.clearColor.CGColor;
     NSRect bounds = g_panel_content.bounds;
     Class glass_class = NSClassFromString(@"NSGlassEffectView");
@@ -102,6 +134,14 @@ void pzb_panel_glass(double radius, bool dark) {
     blur.layer.masksToBounds = YES;
     g_panel.contentView = blur;
     [blur addSubview:g_panel_content];
+}
+
+void pzb_panel_look(bool dark, double r, double g, double b, double a) {
+    g_panel.appearance = [NSAppearance appearanceNamed:dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
+    NSColor *tint = a > 0 ? [NSColor colorWithSRGBRed:r green:g blue:b alpha:a] : nil;
+    NSView *back = g_panel.contentView;
+    if ([back respondsToSelector:NSSelectorFromString(@"setTintColor:")]) [back setValue:tint forKey:@"tintColor"];
+    else g_panel_content.layer.backgroundColor = (tint ?: NSColor.clearColor).CGColor;
 }
 
 static void task_ended(int32_t id, int status) {

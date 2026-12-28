@@ -14,6 +14,7 @@ namespace popzlip
     /// The one scheduled read that may still run.
     pub grab: Option<i32> = .None
     pub turn: i32 = 0
+    pub changed: bool = false
 }
 
 @derive(Copy, Eq, Hash, Show) pub struct Outcome { pub dismiss: bool = false, pub grab: Option<i32> = .None }
@@ -73,6 +74,12 @@ pub fn Session.show(mut s: Session, frame: Rect) -> i32 {
 pub fn Session.hide(mut s: Session) {
     s.popup = .Hidden
     s.grab = .None
+}
+
+pub fn Session.take_change(mut s: Session) -> bool {
+    let now = s.changed && !s.is_shown()
+    if now { s.changed = false }
+    now
 }
 
 pub fn Session.is_showing(s: Session, turn: i32) -> bool { if s.popup is .Shown { turn: now, .. } { now == turn } else { false } }

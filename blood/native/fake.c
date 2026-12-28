@@ -18,7 +18,7 @@ static size_t g_timer_count = 0, g_head = 0, g_tail = 0;
 static FILE *g_script = NULL;
 static char *g_clip = NULL, *g_saved = NULL;
 static char g_ax[4096], g_copy[4096], g_face[8192] = "";
-static int32_t g_changes = 1, g_front = 77, g_buttons = 0;
+static int32_t g_changes = 1, g_front = 77, g_buttons = 0, g_access = 0, g_looks = 0;
 static char g_app[256] = "com.example.app";
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static bool g_trusted = false, g_visible = false;
@@ -83,7 +83,11 @@ double pz_menu_bar_height(void) { return 32; }
 double pz_text_width(const uint8_t *text, size_t len, double size, bool bold) { (void)text; (void)size; (void)bold; return 8.0 * (double)len; }
 void pz_panel_create(double r, double a, double b, double c, double d) { (void)r; (void)a; (void)b; (void)c; (void)d; }
 void pz_panel_set_label_color(double r, double g, double b, double a) { (void)r; (void)g; (void)b; (void)a; }
-void pzb_panel_glass(double radius, bool dark) { (void)radius; (void)dark; }
+void pzb_panel_glass(double radius) { (void)radius; }
+void pzb_panel_look(bool dark, double r, double g, double b, double a) { if (g_looks++) LOG("look %s tint %g %g %g %g", dark ? "dark" : "light", r, g, b, a); }
+void pzb_report(int32_t access) { g_access = access; }
+int32_t pzb_reported(void) { return g_access; }
+void pzb_tell_changed(void) {}
 void pz_panel_clear(void) { g_buttons = 0; g_face[0] = 0; }
 void pz_panel_add_button(int32_t id, const uint8_t *text, size_t len, double x, double y, double w, double h, double size) {
     (void)y; (void)h; (void)size;
@@ -146,9 +150,19 @@ static bool fire_timer(void) {
     return true;
 }
 
+static void save_file(const char *name, const char *text) {
+    char path[4096];
+    snprintf(path, sizeof path, "%s/popzlip/%s", getenv("XDG_CONFIG_HOME"), name);
+    FILE *file = fopen(path, "w");
+    if (!file) abort();
+    fputs(text, file);
+    fclose(file);
+}
+
 static void read_line(char *line) {
     double x = 0, y = 0;
     int n = 0;
+    char *rest = NULL;
     line[strcspn(line, "\n")] = 0;
     if (sscanf(line, "down %lf %lf", &x, &y) == 2) put(1, x, y, 0);
     else if (!strcmp(line, "drag")) put(2, 0, 0, 0);
@@ -165,6 +179,9 @@ static void read_line(char *line) {
     else if (!strncmp(line, "app ", 4)) snprintf(g_app, sizeof g_app, "%s", line + 4);
     else if (!strcmp(line, "tasks")) for (pzb_job *t = g_tasks; t; t = t->next) { pthread_t th = t->thread; pthread_join(th, NULL); t->thread = 0; }
     else if (!strcmp(line, "grant")) g_trusted = true;
+    else if (!strcmp(line, "access")) LOG("access %d", g_access);
+    else if (!strcmp(line, "changed")) put(14, 0, 0, 0);
+    else if (!strncmp(line, "save ", 5) && (rest = strchr(line + 5, ' '))) { *rest = 0; save_file(line + 5, rest + 1); }
     else if (line[0]) { fprintf(stderr, "bad script line: %s\n", line); abort(); }
 }
 

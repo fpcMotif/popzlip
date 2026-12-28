@@ -6,7 +6,7 @@ pub fn Rect.holds(r: Rect, x: f64, y: f64) -> bool { x >= r.x && x <= r.x + r.w 
 
 @derive(Copy) pub struct Color { pub r: f64, pub g: f64, pub b: f64, pub a: f64 }
 
-@derive(Copy) pub struct Theme { pub label: Color, pub line: Color }
+@derive(Copy) pub struct Theme { pub dark: bool, pub label: Color, pub line: Color, pub tint: Color }
 
 pub const FONT: f64 = 13.0
 pub const HEIGHT: f64 = 30.0
@@ -14,17 +14,22 @@ const PADDING: f64 = 11.0
 const MIN_WIDTH: f64 = 72.0
 const INSET: f64 = 3.0
 const GAP: f64 = 8.0
+const CLEAR: Color = Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }
 
 pub fn theme(name: str) -> Theme {
     if name == "light" {
         return Theme {
+            dark: false
             label: Color { r: 0.1, g: 0.11, b: 0.13, a: 1.0 }
             line: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.12 }
+            tint: CLEAR
         }
     }
     Theme {
+        dark: true
         label: Color { r: 1.0, g: 1.0, b: 1.0, a: 0.95 }
         line: Color { r: 1.0, g: 1.0, b: 1.0, a: 0.16 }
+        tint: CLEAR
     }
 }
 

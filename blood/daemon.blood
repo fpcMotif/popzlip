@@ -14,7 +14,7 @@ const UNWATCHED_DISMISS: f64 = 8000.0
 const RETRY: f64 = 1000.0
 const MARK_MS: f64 = 1200.0
 
-pub enum Event { Pointer { input: Input }, Timer { timer: Timer }, Click { index: u64 }, Simulate, Ended { id: i32, ok: bool }, Quit, Other }
+pub enum Event { Pointer { input: Input }, Timer { timer: Timer }, Click { index: u64 }, Simulate, Ended { id: i32, ok: bool }, Changed, Quit, Other }
 
 /// The numbers are those of the enum in native/bridge.m.
 pub fn Event.of(raw: [f64]) -> Event {
@@ -32,6 +32,7 @@ pub fn Event.of(raw: [f64]) -> Event {
         11 => if detail >= 0 { .Click { index: detail.to_u64() } } else { .Other }
         12 => .Simulate
         13 => .Ended { id: detail, ok: x == 0.0 }
+        14 => .Changed
         _ => .Other
     }
 }
@@ -52,7 +53,7 @@ priv fn Daemon.label(d: Daemon, b: Button) -> str {
 priv struct Shown { text: str, buttons: Vec<Button> }
 
 /// An extension's program that has not ended.
-priv struct Job { id: i32, extension: u64, offer: u64, text: str, temp: str }
+priv struct Job { id: i32, name: str, offer: Offer, text: str, temp: str }
 
 priv struct Daemon {
     config: Config
@@ -75,11 +76,13 @@ priv fn Daemon.watch(mut d: Daemon) needs { Mac, std.sys.Stdio } {
     if d.watching { return }
     if Mac.trusted() && Mac.watch() {
         d.watching = true
+        Mac.report(Access.Listening.code())
         std.sys.Stdio.eprintln("popzlip is active and waiting for a selection.")
         return
     }
     if !d.asked {
         d.asked = true
+        Mac.report(Access.Waiting.code())
         std.sys.Stdio.eprintln("popzlip needs Accessibility access. Turn it on in System Settings, and it starts by itself.")
         Mac.settings()
         let _ = Mac.accessibility_settings()
@@ -157,10 +160,11 @@ priv fn Daemon.press(mut d: Daemon, index: u64) needs { Mac, Host, Front, Desk, 
     match button {
         .Own { act } => d.trace("${act.id}: ${run(act, d.shown.text, d.config)}")
         .Extra { extension, offer, choice } => {
-            let title = d.extensions[extension].name.clone()
-            match d.extensions[extension].begin(d.extensions[extension].offers[offer], choice) {
-                .Running { id, temp } => { d.trace("$title: started"); d.jobs.push(Job { id, extension, offer, text: choice.text.clone(), temp }) }
-                .Ended { ok, out } => { d.trace("$title: ${if ok { "done" } else { "failed" }}"); d.answer(follow(d.extensions[extension].offers[offer], ok, out, choice.text)) }
+            let name = d.extensions[extension].name.clone()
+            let offer = d.extensions[extension].offers[offer].clone()
+            match d.extensions[extension].begin(offer, choice) {
+                .Running { id, temp } => { d.trace("$name: started"); d.jobs.push(Job { id, name, offer, text: choice.text.clone(), temp }) }
+                .Ended { ok, out } => d.finish(name, offer, ok, out, choice.text)
             }
         }
         .Result { text, paste } => { Desk.set_clipboard(text); if paste { Host.press(KEY_V, COMMAND) } }
@@ -174,10 +178,24 @@ priv fn Daemon.ended(mut d: Daemon, id: i32, ok: bool) needs { Mac, Host, Front,
         if d.jobs[i].id != id { continue }
         let job = d.jobs.remove(i) ?? return
         forget(job.temp)
-        d.trace("${d.extensions[job.extension].name}: ${if ok { "done" } else { "failed" }}")
-        d.answer(follow(d.extensions[job.extension].offers[job.offer], ok, out, job.text))
+        d.finish(job.name, job.offer, ok, out, job.text)
         return
     }
+}
+
+priv fn Daemon.finish(mut d: Daemon, name: str, offer: Offer, ok: bool, out: str, text: str) needs { Mac, Host, Front, Desk, std.sys.Stdio } {
+    d.trace("$name: ${if ok { "done" } else { "failed" }}")
+    d.answer(follow(offer, ok, out, text))
+}
+
+priv fn Daemon.refresh(mut d: Daemon) needs { Mac, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    if !d.session.take_change() { return }
+    d.config = load(config_path()) ?? d.config.clone()
+    d.extensions = active()
+    let look = theme(d.config.theme)
+    Mac.panel_look(look.dark, look.tint.r, look.tint.g, look.tint.b, look.tint.a)
+    Mac.panel_label(look.label.r, look.label.g, look.label.b, look.label.a)
+    d.drawn = []
 }
 
 priv fn Daemon.simulate(mut d: Daemon, text: str) needs { Mac, Host } {
@@ -214,6 +232,7 @@ priv fn Daemon.handle(mut d: Daemon, event: Event) -> bool needs { Mac, Host, Fr
         .Quit => return false
         .Other => {}
         .Simulate => d.simulate("Popzlip selection test")
+        .Changed => { d.session.changed = true; d.trace("settings changed") }
         .Click { index } => if d.session.is_shown() && index < d.shown.buttons.len() { d.press(index) }
         .Ended { id, ok } => d.ended(id, ok)
         .Pointer { input } => {
@@ -241,19 +260,17 @@ priv fn Daemon.handle(mut d: Daemon, event: Event) -> bool needs { Mac, Host, Fr
     true
 }
 
-pub fn start(move config: Config, move extensions: Vec<Extension>, move options: Options) needs { Mac, Host, std.sys.Env, std.sys.Fs, Front, Desk, std.sys.Stdio } {
+pub fn start(move options: Options) needs { Mac, Host, std.sys.Env, std.sys.Fs, Front, Desk, std.sys.Stdio } {
     let from = Mac.now()
-    let look = theme(config.theme)
-    let dark = config.theme != "light"
     let d = Daemon {
-        config, options, session: Session {}, shown: Shown { text: "", buttons: [] }, drawn: [], extensions, jobs: []
+        config: Config {}, options, session: Session { changed: true }, shown: Shown { text: "", buttons: [] }, drawn: [], extensions: [], jobs: []
         watching: false, asked: false, released_at: 0.0, at: (0.0, 0.0)
     }
     Mac.init()
     Mac.listen()
     Mac.panel_new(HEIGHT / 2.0, 0.0, 0.0, 0.0, 0.0)
-    Mac.panel_glass(HEIGHT / 2.0, dark)
-    Mac.panel_label(look.label.r, look.label.g, look.label.b, look.label.a)
+    Mac.panel_glass(HEIGHT / 2.0)
+    d.refresh()
     if d.options.simulate.is_empty() { d.watch() } else {
         let text = d.options.simulate.clone()
         d.simulate(text)
@@ -266,5 +283,6 @@ pub fn start(move config: Config, move extensions: Vec<Extension>, move options:
     while true {
         Mac.next_event(mut raw)
         if !d.handle(Event.of(raw)) { return }
+        d.refresh()
     }
 }

@@ -1,0 +1,77 @@
+popzlip needs Accessibility access. Turn it on in System Settings, and it starts by itself.
+mac: settings
+mac: access 1
+mac: watch
+popzlip is active and waiting for a selection.
+mac: access 2
+mac: frame 12 462 699 30
+mac: button 0 + x=3 w=30
+mac: button 1 Notes x=34 w=62
+mac: button 2 Drafts x=97 w=70
+mac: button 3 Claude x=168 w=70
+mac: button 4 A tick x=239 w=70
+mac: button 5 Capitals x=310 w=86
+mac: button 6 Fails x=397 w=62
+mac: button 7 Look up x=460 w=78
+mac: button 8 Service x=539 w=78
+mac: button 9 Strokes x=618 w=78
+mac: show
+[popzlip] grab 0.00 ms, 5 bytes, mouse-up to popup 0.00 ms, rss 0.0 MB
+[popzlip] settings changed
+mac: hide
+mac: look light tint 0 0 0 0
+mac: frame 12 462 628 30
+mac: button 0 + x=3 w=30
+mac: button 1 Notes x=34 w=62
+mac: button 2 Drafts x=97 w=70
+mac: button 3 Claude x=168 w=70
+mac: button 4 Capitals x=239 w=86
+mac: button 5 Fails x=326 w=62
+mac: button 6 Look up x=389 w=78
+mac: button 7 Service x=468 w=78
+mac: button 8 Strokes x=547 w=78
+mac: show
+[popzlip] grab 0.00 ms, 5 bytes, mouse-up to popup 0.00 ms, rss 0.0 MB
+mac: hide
+[popzlip] Capitals: started
+[popzlip] settings changed
+mac: look light tint 0 0 0 0
+[popzlip] Capitals: done
+mac: frame 62.5 462 76 30
+mac: button 0 HELLO? x=3 w=70
+mac: show
+mac: hide
+mac: frame 594 520.5 541 30
+mac: button 0 + x=3 w=30
+mac: button 1 Notes x=34 w=62
+mac: button 2 Drafts x=97 w=70
+mac: button 3 Claude x=168 w=70
+mac: button 4 Fails x=239 w=62
+mac: button 5 Look up x=302 w=78
+mac: button 6 Service x=381 w=78
+mac: button 7 Strokes x=460 w=78
+mac: show
+mac: hide
+[popzlip] settings changed
+popzlip cannot read build/changes/popzlip/extensions.json, so no extension is on.
+mac: look light tint 0 0 0 0
+mac: frame 744 520.5 241 30
+mac: button 0 + x=3 w=30
+mac: button 1 Notes x=34 w=62
+mac: button 2 Drafts x=97 w=70
+mac: button 3 Claude x=168 w=70
+mac: show
+mac: hide
+[popzlip] settings changed
+mac: look light tint 0 0 0 0
+mac: frame 550.5 520.5 628 30
+mac: button 0 + x=3 w=30
+mac: button 1 Notes x=34 w=62
+mac: button 2 Drafts x=97 w=70
+mac: button 3 Claude x=168 w=70
+mac: button 4 Capitals x=239 w=86
+mac: button 5 Fails x=326 w=62
+mac: button 6 Look up x=389 w=78
+mac: button 7 Service x=468 w=78
+mac: button 8 Strokes x=547 w=78
+mac: show

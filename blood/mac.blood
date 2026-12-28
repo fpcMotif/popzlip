@@ -36,7 +36,8 @@ pub extern service Mac {
     fn press(key: i32, flags: i32) -> () = "pzb_press"
     fn service(name: [u8], text: [u8]) -> bool = "pzb_service"
     fn panel_new(radius: f64, r: f64, g: f64, b: f64, a: f64) -> () = "pz_panel_create"
-    fn panel_glass(radius: f64, dark: bool) -> () = "pzb_panel_glass"
+    fn panel_glass(radius: f64) -> () = "pzb_panel_glass"
+    fn panel_look(dark: bool, r: f64, g: f64, b: f64, a: f64) -> () = "pzb_panel_look"
     fn panel_label(r: f64, g: f64, b: f64, a: f64) -> () = "pz_panel_set_label_color"
     fn panel_clear() -> () = "pz_panel_clear"
     fn panel_button(id: i32, label: [u8], x: f64, y: f64, w: f64, h: f64, size: f64) -> () = "pz_panel_add_button"
@@ -45,7 +46,16 @@ pub extern service Mac {
     fn panel_show() -> () = "pz_panel_show"
     fn panel_hide() -> () = "pz_panel_hide"
     fn panel_press(id: i32) -> bool = "pz_panel_press"
+    fn report(access: i32) -> () = "pzb_report"
+    fn reported() -> i32 = "pzb_reported"
+    fn tell_changed() -> () = "pzb_tell_changed"
 }
+
+@derive(Copy, Eq, Show) pub enum Access { Stopped, Waiting, Listening }
+
+pub fn Access.code(a: Access) -> i32 { match a { .Stopped => 0, .Waiting => 1, .Listening => 2 } }
+
+pub fn Access.of(code: i32) -> Access { match code { 1 => .Waiting, 2 => .Listening, _ => .Stopped } }
 
 const FIRST_READ: u64 = 16384
 
