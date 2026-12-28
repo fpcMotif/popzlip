@@ -227,41 +227,31 @@ priv fn Yaml.flow(mut y: Yaml, mut at: u64) -> Node fails { Unreadable } {
     if y.depth > DEEPEST { fail y.bad() }
     y.gap(mut at)
     let open = y.peek(at)
-    let node: Node = if open == '[' {
-        at += 1
+    let node: Node = if open == '[' || open == '{' {
+        let close: u8 = if open == '[' { ']' } else { '}' }
         let items: Vec<Node> = []
-        while true {
-            y.gap(mut at)
-            if y.peek(at) == ']' { break }
-            items.push(y.flow(mut at)?)
-            y.comma(mut at, ']')?
-        }
-        at += 1
-        .List { items }
-    } else if open == '{' {
-        at += 1
         let rows: Vec<(str, Node)> = []
+        at += 1
         while true {
             y.gap(mut at)
-            if y.peek(at) == '}' { break }
-            let key = y.scalar(mut at)?
+            if y.peek(at) == close { break }
+            if open == '[' { items.push(y.flow(mut at)?) }
+            else {
+                let key = y.scalar(mut at)?
+                y.gap(mut at)
+                if y.peek(at) != ':' { fail y.bad() }
+                at += 1
+                rows.push((key, y.flow(mut at)?))
+            }
             y.gap(mut at)
-            if y.peek(at) != ':' { fail y.bad() }
-            at += 1
-            rows.push((key, y.flow(mut at)?))
-            y.comma(mut at, '}')?
+            let c = y.peek(at)
+            if c == ',' { at += 1 } else if c != close { fail y.bad() }
         }
         at += 1
-        .Table { rows }
+        if open == '[' { .List { items } } else { .Table { rows } }
     } else { .Text { s: y.scalar(mut at)? } }
     y.depth -= 1
     node
-}
-
-priv fn Yaml.comma(y: Yaml, mut at: u64, close: u8) fails { Unreadable } {
-    y.gap(mut at)
-    let c = y.peek(at)
-    if c == ',' { at += 1 } else if c != close { fail y.bad() }
 }
 
 priv fn hex_of(text: str, from: u64, n: u64) -> Option<u32> {
@@ -307,27 +297,25 @@ priv fn Yaml.scalar(y: Yaml, mut at: u64) -> str fails { Unreadable } {
         if c != '\\' || quote == '\'' { out.push_byte(c); continue }
         let e = y.peek(at)
         at += 1
-        match e {
-            'n' => out.push_byte('\n'), 't' => out.push_byte('\t'), 'r' => out.push_byte('\r')
-            'b' => out.push_byte(8), 'f' => out.push_byte(12), 'e' => out.push_byte(27), '0' => out.push_byte(0)
-            '"' | '\\' | '/' | ' ' => out.push_byte(e)
-            'x' | 'u' => {
-                let n: u64 = if e == 'x' { 2 } else { 4 }
-                let code = hex_of(y.text, at, n) ?? fail y.bad()
-                at += n
-                if code >= 0xD800 && code < 0xDC00 && y.peek(at) == '\\' && y.peek(at + 1) == 'u' {
-                    let low = hex_of(y.text, at + 2, 4) ?? fail y.bad()
-                    if low < 0xDC00 || low > 0xDFFF { fail y.bad() }
-                    at += 6
-                    code = 0x10000 + (code - 0xD800) * 1024 + (low - 0xDC00)
-                }
-                if code >= 0xD800 && code < 0xE000 { fail y.bad() }
-                let one = std.text.Builder.new()
-                if one.push_scalar(code) == 0 { fail y.bad() }
-                out.push_str(one.finish())
-            }
-            _ => fail y.bad()
+        if e != 'x' && e != 'u' {
+            out.push_byte(match e {
+                'n' => '\n', 't' => '\t', 'r' => '\r', 'b' => 8, 'f' => 12, 'e' => 27, '0' => 0
+                '"' | '\\' | '/' | ' ' => e
+                _ => fail y.bad()
+            })
+            continue
         }
+        let n: u64 = if e == 'x' { 2 } else { 4 }
+        let code = hex_of(y.text, at, n) ?? fail y.bad()
+        at += n
+        if code >= 0xD800 && code < 0xDC00 && y.peek(at) == '\\' && y.peek(at + 1) == 'u' {
+            let low = hex_of(y.text, at + 2, 4) ?? fail y.bad()
+            if low < 0xDC00 || low > 0xDFFF { fail y.bad() }
+            at += 6
+            code = 0x10000 + (code - 0xD800) * 1024 + (low - 0xDC00)
+        }
+        if code >= 0xD800 && code < 0xE000 { fail y.bad() }
+        if out.push_scalar(code) == 0 { fail y.bad() }
     }
     out.to_str() ?? fail y.bad()
 }
