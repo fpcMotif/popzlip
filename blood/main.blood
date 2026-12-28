@@ -61,8 +61,8 @@ priv fn list_extensions() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails
     let all = installed(extensions_path())
     if all.is_empty() { out("No extensions. Put .popclipext folders or snippet files in ${extensions_path()}")? }
     for e in all { for o in e.offers {
-        let name = if o.title.is_empty() || o.title == e.name { e.name.clone() } else { "${e.name}: ${o.title}" }
-        out(if o.how is .Cannot { why } { "no   $name, because $why" } else { "yes  $name" })?
+        let part = if o.title.is_empty() || o.title == e.name { "" } else { ": ${o.title}" }
+        out(if o.how is .Cannot { why } { "no   ${e.name}$part, because $why" } else { "yes  ${e.name}$part" })?
     } }
 }
 

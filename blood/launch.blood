@@ -90,7 +90,7 @@ priv fn began(id: Option<i32>, temp: str) -> Began needs { std.sys.Fs } {
 }
 
 pub fn forget(temp: str) needs { std.sys.Fs } {
-    if !temp.is_empty() { try { std.sys.Fs.remove(temp)? } catch { std.sys.IoError { .. } => {} } }
+    if !temp.is_empty() { let _ = try std.sys.Fs.remove(temp) }
 }
 
 /// The step after an action, once it has ended.
