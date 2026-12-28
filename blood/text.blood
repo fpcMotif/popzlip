@@ -8,30 +8,20 @@ priv fn is_space(c: u32) -> bool {
 
 pub fn trimmed(text: str) -> view str {
     let from: u64 = 0
-    let to: u64 = 0
-    let at: u64 = 0
-    let seen = false
-    for c in text.chars() {
-        let next = at + utf8_len(c)
-        if !is_space(c) {
-            if !seen { from = at }
-            seen = true
-            to = next
-        }
-        at = next
-    }
+    let to = text.len()
+    if to > 0 && text.byte(0) > 32 && text.byte(0) < 128 && text.byte(to - 1) > 32 && text.byte(to - 1) < 128 { return text[0..to] }
+    while from < to && is_space(std.text.decode_char(text, from).c) { from += std.text.decode_char(text, from).len }
+    while to > from && is_space(std.text.decode_char(text, text.floor_char_boundary(to - 1)).c) { to = text.floor_char_boundary(to - 1) }
     text[from..to]
-}
-
-priv fn utf8_len(c: u32) -> u64 {
-    if c < 0x80 { 1 } else if c < 0x800 { 2 } else if c < 0x10000 { 3 } else { 4 }
 }
 
 /// Length as JavaScript counts it.
 pub fn utf16_len(text: str) -> u64 {
     let n: u64 = 0
-    for c in text.chars() { n += if c < 0x10000 { 1 } else { 2 } }
+    for i in 0..text.len() { if (text.byte(i) & 0xC0) != 0x80 { n += if text.byte(i) >= 0xF0 { 2 } else { 1 } } }
     n
 }
+
+pub fn utf16_at_most(text: str, max: u64) -> bool { text.len() <= max || (text.len() <= max * 3 && utf16_len(text) <= max) }
 
 pub fn index_of(text: str, needle: str) -> Option<u64> { try { .Some(text.find(needle)?) } catch { NotFound { .. } => .None } }

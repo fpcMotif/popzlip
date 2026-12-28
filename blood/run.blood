@@ -84,10 +84,10 @@ pub fn run(act: Action, text: str, c: Config) -> str needs { Desk } {
     match act.kind {
         .Copy | .Cut => { Desk.set_clipboard(text); "Copied to clipboard." }
         .Append => { Desk.set_clipboard(append_text(Desk.clipboard(), text)); "Appended to clipboard." }
-        .Calculate => put(act.payload)
+        .Calculate => put(act.label)
         .Search => say(Desk.open(search_url(c.search_engine, text)), "Opened the search.", "Could not open the search.")
         .OpenUrl => {
-            let target = if act.payload.is_empty() { trimmed(text).to_owned() } else { act.payload.clone() }
+            let target = trimmed(text).to_owned()
             let url = if target.contains("://") { target } else { "https://$target" }
             say(Desk.open(url), "Opened the link.", "Could not open the link.")
         }

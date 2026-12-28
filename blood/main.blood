@@ -74,9 +74,10 @@ priv fn bench(args: Vec<str>) -> u8 needs { Gauge, std.sys.Stdio } fails { std.s
     let text = if args.len() > 2 { args[2].clone() } else { "https://github.com/vercel-labs/scriptc" }
     let ids: Vec<str> = []
     for id in word(args, 3).split(",") { if !id.is_empty() { ids.push(id.clone()) } }
+    let wanted = kinds(ids)
     let total: u64 = 0
     let from = Gauge.now_ms()
-    for _ in 0..runs { total += in_order(actions_for(text, true, ids), ids).len() }
+    for _ in 0..runs { total += actions_for(text, true, wanted).len().black_box() }
     let ms = Gauge.now_ms() - from
     let n = std.num.max(runs, 1).to_f64()
     out("{\"runs\":$runs,\"actions\":${total / std.num.max(runs, 1)},\"ns_per_op\":${ms * 1000000.0 / n},\"rss_mb\":${Gauge.memory_bytes() / 1048576.0}}")?
@@ -132,7 +133,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std
             }
             "actions" => {
                 let all: Vec<str> = []
-                for a in actions_for(word(rest, 1), true, []) { all.push(a.to_json()) }
+                for a in actions_for(word(rest, 1), true, kinds([])) { all.push(a.to_json(word(rest, 1))) }
                 out("[${std.text.join(all, ",")}]")?
             }
             "bench-engine" => return bench(rest)?

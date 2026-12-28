@@ -1,18 +1,11 @@
 namespace popzlip
 
-@derive(Copy, Eq, Show)
-pub enum Kind {
+@derive(Copy, Eq, Show) pub enum Kind {
     Copy, Cut, Paste, Search, OpenUrl, Email, Dictionary, Calculate, Upper, Lower, Title, Bold, Code, WordCount
     Terminal, Append, Notes, Drafts, Claude
 }
 
-@derive(Eq, Show)
-pub struct Action {
-    pub id: str
-    pub label: str
-    pub kind: Kind
-    pub payload: str
-}
+@derive(Eq, Show) pub struct Action { pub kind: Kind, pub label: str }
 
 /// The name that scriptc uses for the kind, in JSON and in MCP calls.
 pub fn Kind.name(k: Kind) -> str {
@@ -25,27 +18,45 @@ pub fn Kind.name(k: Kind) -> str {
     }
 }
 
+pub fn Kind.id(k: Kind) -> str {
+    match k { .Upper => "upper", .Lower => "lower", .Title => "title", .Bold => "md_bold", .Code => "md_code", .Append => "append", _ => k.name() }
+}
+
+pub fn kinds(ids: Vec<str>) -> Vec<Kind> {
+    let all: Vec<Kind> = [.Copy, .Cut, .Terminal, .Append, .Notes, .Drafts, .Claude, .Search, .OpenUrl, .Email
+        .Calculate, .Dictionary, .Upper, .Lower, .Title, .Bold, .Code, .WordCount, .Paste]
+    if ids.is_empty() { return all }
+    let out: Vec<Kind> = []
+    for id in ids { for k in all { if k.id() == id { out.push(k) } } }
+    out
+}
+
+priv fn spaced(text: str) -> bool { std.bytes.find_byte(text, 0, text.len(), ' ') < text.len() }
+
 pub fn is_url(text: str) -> bool {
-    let t = trimmed(text).to_owned()
-    if utf16_len(t) < 4 { return false }
-    for prefix in ["http://", "https://", "www.", "ftp://"] { if t.starts_with(prefix) { return true } }
-    if t.contains(" ") { return false }
-    let .Some(dot) = index_of(t, ".") else { return false }
-    if dot == 0 || utf16_len(t[dot..t.len()]) <= 2 { return false }
-    for tld in [".com", ".org", ".net", ".io", ".dev", ".ai", ".app", ".me", ".co", ".edu", ".gov", ".cn"] {
-        if t.contains(tld) { return true }
+    let t: view str = trimmed(text)
+    if t.starts_with("http://") || t.starts_with("https://") || t.starts_with("www.") || t.starts_with("ftp://") { return true }
+    if spaced(t) { return false }
+    let n = t.len()
+    let dot = std.bytes.find_byte(t, 0, n, '.')
+    if dot == 0 || dot == n || utf16_at_most(t[dot..n], 2) { return false }
+    while dot < n {
+        let rest: view str = t[dot + 1..n]
+        if rest.starts_with("co") || rest.starts_with("org") || rest.starts_with("net") || rest.starts_with("io") || rest.starts_with("dev") || rest.starts_with("ai")
+            || rest.starts_with("app") || rest.starts_with("me") || rest.starts_with("edu") || rest.starts_with("gov") || rest.starts_with("cn") { return true }
+        dot = std.bytes.find_byte(t, dot + 1, n, '.')
     }
     false
 }
 
 pub fn is_email(text: str) -> bool {
-    let t = trimmed(text).to_owned()
-    if utf16_len(t) < 5 || t.contains(" ") { return false }
-    let .Some(at) = index_of(t, "@") else { return false }
-    if at == 0 || utf16_len(t[at..t.len()]) <= 3 { return false }
-    let domain = t[at + 1..t.len()].clone()
-    let .Some(dot) = index_of(domain, ".") else { return false }
-    dot > 0 && dot < domain.len() - 1
+    let t: view str = trimmed(text)
+    if spaced(t) { return false }
+    let n = t.len()
+    let at = std.bytes.find_byte(t, 0, n, '@')
+    if at == 0 || at == n || utf16_at_most(t[at..n], 3) { return false }
+    let dot = std.bytes.find_byte(t, at + 1, n, '.')
+    dot > at + 1 && dot + 1 < n
 }
 
 /// Only ASCII letters change, as in both older versions.
@@ -53,14 +64,8 @@ pub fn title_case(text: str) -> str {
     let out = std.text.Builder.with_capacity(text.len())
     let start = true
     for c in text.chars() {
-        if c < 128 && std.text.is_ascii_alpha(c.to_u8()) {
-            let b = c.to_u8()
-            out.push_byte(if start { std.text.ascii_upper(b) } else { std.text.ascii_lower(b) })
-            start = false
-        } else {
-            let _ = out.push_scalar(c)
-            start = true
-        }
+        if c < 128 && std.text.is_ascii_alpha(c.to_u8()) { out.push_byte(if start { std.text.ascii_upper(c.to_u8()) } else { std.text.ascii_lower(c.to_u8()) }); start = false }
+        else { let _ = out.push_scalar(c); start = true }
     }
     out.finish()
 }
@@ -78,69 +83,57 @@ pub fn url_encode(text: str) -> str {
     out.finish()
 }
 
-pub fn applescript_escape(text: str) -> str {
-    text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r")
-}
+pub fn applescript_escape(text: str) -> str { text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r") }
 
 pub fn count_words(text: str) -> u64 {
+    let b: [u8] = text
     let words: u64 = 0
-    let inside = false
-    for i in 0..text.len() {
-        let b = text.byte(i)
-        let space = b == ' ' || (b >= 9 && b <= 13)
-        if !space && !inside { words += 1 }
-        inside = !space
+    let after_word: u64 = 0
+    let at: u64 = 0
+    while at < b.len() {
+        let v = std.simd.u8x64.load_tail(b, at, ' ')
+        let word = ((v == std.simd.u8x64.splat(' ')) | v.in_range(9, 13)).bitmask() ^ std.u64.MAX
+        words += (word ^ (word & ((word << 1) | after_word))).popcount()
+        after_word = word >> 63
+        at += 64
     }
     words
 }
 
-priv struct Listing { wanted: Vec<str>, out: Vec<Action> }
+priv fn digits_before(mut out: [u8; 48], end: u64, value: u64) -> u64 {
+    let at = end
+    let n = value
+    while at == end || n > 0 { at -= 1; out[at] = '0' + (n % 10).to_u8(); n /= 10 }
+    at
+}
 
-priv fn Listing.wants(l: Listing, id: str) -> bool { l.wanted.is_empty() || l.wanted.contains(id) }
+priv fn text_from(out: [u8; 48], at: u64) -> str { std.text.from_utf8_slice(out[at..48]) ?? "" }
 
-priv fn Listing.add(mut l: Listing, id: str, label: str, kind: Kind, payload: str) {
-    if l.wants(id) { l.out.push(Action { id: id.clone(), label: label.clone(), kind, payload: payload.clone() }) }
+priv fn word_count(text: str) -> str {
+    let out: [u8; 48] = ['c'; 48]
+    let at = digits_before(mut out, 47, text.len()) - 3
+    for k in 0..3 { out[at + k] = "w, ".byte(k) }
+    at = digits_before(mut out, at, count_words(text))
+    text_from(out, at)
 }
 
 /// The actions for a selection. `wanted` limits the work to those ids; empty means all of them.
-pub fn actions_for(text: str, can_paste: bool, wanted: Vec<str>) -> Vec<Action> {
-    let l = Listing { wanted: wanted.clone(), out: [] }
-    let t = trimmed(text).to_owned()
-    if !t.is_empty() {
-        l.add("copy", "Copy", .Copy, "")
-        l.add("cut", "Cut", .Cut, "")
-        l.add("terminal", ">_", .Terminal, "")
-        l.add("append", "+", .Append, "")
-        l.add("notes", "Notes", .Notes, "")
-        l.add("drafts", "Drafts", .Drafts, "")
-        l.add("claude", "Claude", .Claude, "")
-        l.add("search", "Search", .Search, "")
-        if l.wants("open_url") && is_url(t) { l.add("open_url", "Open Link", .OpenUrl, t) }
-        if l.wants("email") && is_email(t) { l.add("email", "Email", .Email, t) }
-        if l.wants("calculate") && evaluate(t) is .Some(value) {
-            let answer = result_text(value)
-            l.add("calculate", answer, .Calculate, answer)
+pub fn actions_for(text: str, can_paste: bool, wanted: Vec<Kind>) -> Vec<Action> {
+    let t: view str = trimmed(text)
+    let out: Vec<Action> = Vec.with_capacity(wanted.len())
+    for kind in wanted {
+        if t.is_empty() && kind != .Paste { continue }
+        let label: str = match kind {
+            .Copy => "Copy", .Cut => "Cut", .Terminal => ">_", .Append => "+", .Notes => "Notes", .Drafts => "Drafts"
+            .Claude => "Claude", .Search => "Search", .Upper => "UPPER", .Lower => "lower", .Title => "Title", .Bold => "**B**", .Code => "`code`"
+            .OpenUrl => if is_url(t) { "Open Link" } else { continue }
+            .Email => if is_email(t) { "Email" } else { continue }
+            .Calculate => if evaluate(t) is .Some(value) { result_text(value) } else { continue }
+            .Dictionary => if !spaced(t) && utf16_at_most(t, 30) { "Define" } else { continue }
+            .WordCount => word_count(t)
+            .Paste => if can_paste { "Paste" } else { continue }
         }
-        if l.wants("dictionary") && !t.contains(" ") && utf16_len(t) <= 30 { l.add("dictionary", "Define", .Dictionary, "") }
-        l.add("upper", "UPPER", .Upper, "")
-        l.add("lower", "lower", .Lower, "")
-        l.add("title", "Title", .Title, "")
-        l.add("md_bold", "**B**", .Bold, "")
-        l.add("md_code", "`code`", .Code, "")
-        if l.wants("word_count") {
-            let count = "${count_words(t)}w, ${t.len()}c"
-            l.add("word_count", count, .WordCount, count)
-        }
+        out.push(Action { kind, label })
     }
-    if can_paste { l.add("paste", "Paste", .Paste, "") }
-    let Listing { out, .. } = move l
-    out
-}
-
-/// The popup's buttons, in the order the config gives.
-pub fn in_order(list: Vec<Action>, ids: Vec<str>) -> Vec<Action> {
-    if ids.is_empty() { return list.clone() }
-    let out: Vec<Action> = []
-    for id in ids { for a in list { if a.id == id { out.push(a.clone()) } } }
     out
 }

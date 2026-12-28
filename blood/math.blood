@@ -13,9 +13,22 @@ priv fn Op.rank(op: Op) -> u8 {
     match op { .Open => 0, .Add => 1, .Sub => 1, .Mul => 2, .Div => 2, .Mod => 2, .Pow => 3 }
 }
 
-priv fn apply(mut values: Vec<f64>, op: Op) -> Option<()> {
-    let b = values.pop() ?? return .None
-    let a = values.pop() ?? return .None
+priv struct Stack<T> { near: [T; 16], far: Vec<T>, len: u64 }
+
+@inline priv fn Stack.push<T: Copy>(mut s: Stack<T>, move x: T) {
+    if s.len < 16 { s.near[s.len] = x } else { s.far.push(x) }
+    s.len += 1
+}
+
+priv fn Stack.pop<T: Copy>(mut s: Stack<T>) -> Option<T> {
+    if s.len == 0 { return .None }
+    s.len -= 1
+    if s.len < 16 { .Some(s.near[s.len]) } else { .Some(s.far.pop() ?? return .None) }
+}
+
+priv fn apply(mut values: Stack<f64>, op: Op) -> Option<()> {
+    let b = values.pop()?
+    let a = values.pop()?
     values.push(match op {
         .Add => a + b
         .Sub => a - b
@@ -28,8 +41,6 @@ priv fn apply(mut values: Vec<f64>, op: Op) -> Option<()> {
     .Some(())
 }
 
-priv fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
-
 priv fn byte_at(text: str, at: u64) -> u8 { if at < text.len() { text.byte(at) } else { 0 } }
 
 priv fn number_end(text: str, start: u64) -> u64 {
@@ -37,7 +48,7 @@ priv fn number_end(text: str, start: u64) -> u64 {
     let dot = false
     while i < text.len() {
         let c = text.byte(i)
-        if c == '.' && !dot { dot = true } else if !is_digit(c) { break }
+        if c == '.' && !dot { dot = true } else if !std.text.is_ascii_digit(c) { break }
         i += 1
     }
     i
@@ -48,24 +59,25 @@ priv fn looks_like_math(text: str) -> bool {
     for i in 0..text.len() {
         let c = text.byte(i)
         if op_of(c).is_some() { has_op = true }
-        else if !is_digit(c) && c != '.' && c != '(' && c != ')' && c != ' ' && c != '\t' { return false }
+        else if !std.text.is_ascii_digit(c) && c != '.' && c != '(' && c != ')' && c != ' ' && c != '\t' { return false }
     }
     has_op
 }
 
 /// The value of an arithmetic expression, or nothing when the text is not one.
 pub fn evaluate(source: str) -> Option<f64> {
-    let text = trimmed(source).to_owned()
+    let text: view str = trimmed(source)
     if !looks_like_math(text) { return .None }
-    let values: Vec<f64> = []
-    let ops: Vec<Op> = []
+    let values: Stack<f64> = Stack { near: [0.0; 16], far: [], len: 0 }
+    let ops: Stack<Op> = Stack { near: [.Open; 16], far: [], len: 0 }
     let want_value = true
     let i: u64 = 0
     while i < text.len() {
         let c = text.byte(i)
         let next = byte_at(text, i + 1)
         if c == ' ' || c == '\t' { i += 1; continue }
-        let starts_number = is_digit(c) || (c == '.' && is_digit(next)) || (c == '-' && want_value && (is_digit(next) || next == '.'))
+        let digit_next = std.text.is_ascii_digit(next)
+        let starts_number = std.text.is_ascii_digit(c) || (c == '.' && digit_next) || (c == '-' && want_value && (digit_next || next == '.'))
         if starts_number {
             let end = number_end(text, i)
             values.push(std.num.parse_f64(text[i..end]) ?? return .None)
@@ -78,7 +90,7 @@ pub fn evaluate(source: str) -> Option<f64> {
         if c == ')' {
             want_value = false
             while true {
-                let top = ops.pop() ?? return .None
+                let top = ops.pop()?
                 if top == .Open { break }
                 apply(mut values, top)?
             }
@@ -86,22 +98,18 @@ pub fn evaluate(source: str) -> Option<f64> {
         }
         let op = op_of(c)?
         want_value = true
-        while !ops.is_empty() && ops[ops.len() - 1].rank() >= op.rank() {
-            let top = ops.pop() ?? return .None
+        while ops.pop() is .Some(top) {
+            if top.rank() < op.rank() { ops.push(top); break }
             apply(mut values, top)?
         }
         ops.push(op)
     }
-    while !ops.is_empty() {
-        let top = ops.pop() ?? return .None
-        apply(mut values, top)?
-    }
-    if values.len() == 1 { .Some(values[0]) } else { .None }
+    while ops.pop() is .Some(top) { apply(mut values, top)? }
+    if values.len == 1 { values.pop() } else { .None }
 }
 
 /// Whole numbers in full, like JavaScript: 1e+21 is the first one that gets an exponent.
 priv fn whole_text(x: f64) -> str {
-    if x == 0.0 { return "0" }
     let shown = "$x"
     if shown.contains("inf") { return if x > 0.0 { "Infinity" } else { "-Infinity" } }
     let .Some(e) = index_of(shown, "e") else { return shown.replace(".0", "") }
@@ -115,5 +123,11 @@ priv fn whole_text(x: f64) -> str {
 }
 
 pub fn result_text(x: f64) -> str {
-    if std.f64.round(x) == x { "= ${whole_text(x)}" } else { "= ${std.text.fmt_f64_fixed(x, 4)}" }
+    if std.f64.round(x) != x { return "= ${std.text.fmt_f64_fixed(x, 4)}" }
+    if x <= -1e15 || x >= 1e15 { return "= ${whole_text(x)}" }
+    let out: [u8; 48] = [' '; 48]
+    let at = digits_before(mut out, 48, std.f64.abs(x).to_u64())
+    if x < 0.0 { at -= 1; out[at] = '-' }
+    out[at - 2] = '='
+    text_from(out, at - 2)
 }

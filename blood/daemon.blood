@@ -57,6 +57,7 @@ priv struct Job { id: i32, name: str, offer: Offer, text: str, temp: str }
 
 priv struct Daemon {
     config: Config
+    wanted: Vec<Kind>
     options: Options
     session: Session
     shown: Shown
@@ -97,8 +98,7 @@ priv fn Daemon.dismiss(mut d: Daemon) needs { Mac } {
 
 /// The popup for a selection: popzlip's own buttons, then those of the extensions that apply.
 priv fn Daemon.present(mut d: Daemon, text: str, x: f64, y: f64) needs { Mac, Host } {
-    let ids = d.config.popup_ids()
-    let buttons: Vec<Button> = [.Own { act: a.clone() } for a in in_order(actions_for(text, true, ids), ids)]
+    let buttons: Vec<Button> = [.Own { act: a.clone() } for a in actions_for(text, true, d.wanted)]
     if !d.extensions.is_empty() {
         let (app_id, app_name) = Host.app()
         let choice = Choice { text: text.clone(), full: text.clone(), app_id, app_name }
@@ -158,7 +158,7 @@ priv fn Daemon.press(mut d: Daemon, index: u64) needs { Mac, Host, Front, Desk, 
     // An extension may press keys, so the popup goes first and the app in front gets them.
     d.dismiss()
     match button {
-        .Own { act } => d.trace("${act.id}: ${run(act, d.shown.text, d.config)}")
+        .Own { act } => d.trace("${act.kind.id()}: ${run(act, d.shown.text, d.config)}")
         .Extra { extension, offer, choice } => {
             let name = d.extensions[extension].name.clone()
             let offer = d.extensions[extension].offers[offer].clone()
@@ -191,6 +191,7 @@ priv fn Daemon.finish(mut d: Daemon, name: str, offer: Offer, ok: bool, out: str
 priv fn Daemon.refresh(mut d: Daemon) needs { Mac, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     if !d.session.take_change() { return }
     d.config = load(config_path()) ?? d.config.clone()
+    d.wanted = kinds(d.config.popup_ids())
     d.extensions = active()
     let look = theme(d.config.theme)
     Mac.panel_look(look.dark, look.tint.r, look.tint.g, look.tint.b, look.tint.a)
@@ -263,7 +264,7 @@ priv fn Daemon.handle(mut d: Daemon, event: Event) -> bool needs { Mac, Host, Fr
 pub fn start(move options: Options) needs { Mac, Host, std.sys.Env, std.sys.Fs, Front, Desk, std.sys.Stdio } {
     let from = Mac.now()
     let d = Daemon {
-        config: Config {}, options, session: Session { changed: true }, shown: Shown { text: "", buttons: [] }, drawn: [], extensions: [], jobs: []
+        config: Config {}, wanted: [], options, session: Session { changed: true }, shown: Shown { text: "", buttons: [] }, drawn: [], extensions: [], jobs: []
         watching: false, asked: false, released_at: 0.0, at: (0.0, 0.0)
     }
     Mac.init()

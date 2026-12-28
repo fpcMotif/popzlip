@@ -30,7 +30,7 @@ layer TestFront: Front needs { std.sys.Fs } {
 layer TestGauge: Gauge { fn memory_bytes() -> f64 { 8388608.0 } fn now_ms() -> f64 { 2500.0 } }
 
 fn act(text: str, id: str, c: Config) -> str needs { Desk } { if find_action(text, id) is .Some(a) { run(a, text, c) } else { "missing" } }
-fn ids(list: Vec<Action>) -> str { std.text.join([a.id.clone() for a in list], " ") }
+fn ids(list: Vec<Action>) -> str { std.text.join([a.kind.id() for a in list], " ") }
 
 test "links and emails" {
     for t in ["https://github.com/justrach/nanoui", "www.google.com", "pilotmoon.com/popclip", " x.co\n"] { assert is_url(t) }
@@ -60,11 +60,11 @@ test "text for links and scripts is escaped" {
     assert applescript_escape("He said \"hello\"\nC:\\") == "He said \\\"hello\\\"\\nC:\\\\"
 }
 test "actions follow the text" {
-    assert ids(actions_for("   ", true, [])) == "paste"
-    assert actions_for("", false, []).is_empty()
-    assert ids(actions_for("github.com", false, [])) == "copy cut terminal append notes drafts claude search open_url dictionary upper lower title md_bold md_code word_count"
+    assert ids(actions_for("   ", true, kinds([]))) == "paste"
+    assert actions_for("", false, kinds([])).is_empty()
+    assert ids(actions_for("github.com", false, kinds([]))) == "copy cut terminal append notes drafts claude search open_url dictionary upper lower title md_bold md_code word_count"
     let wanted: Vec<str> = ["notes", "append", "nope"]
-    assert ids(in_order(actions_for("12 * 8", true, wanted), wanted)) == "notes append"
+    assert ids(actions_for("12 * 8", true, kinds(wanted))) == "notes append"
 }
 test "the popup's buttons sit side by side and fill the minimum width" {
     let two = layout([8.0, 40.0])
