@@ -15,8 +15,8 @@ pub fn Node.get(n: Node, key: str) -> Option<Node> {
 pub fn Node.text(n: Node, key: str) -> str {
     match n.get(key) {
         .Some(.Text { s }) => s.clone()
-        .Some(.Table { rows }) => if n.get(key) is .Some(names) && names.get("en") is .Some(.Text { s }) { s.clone() } else { "" }
-        _ => ""
+        .Some(names) => if names.get("en") is .Some(.Text { s }) { s.clone() } else { "" }
+        .None => ""
     }
 }
 
@@ -44,8 +44,7 @@ pub fn parse_yaml(source: str) -> Node fails { Unreadable } {
     let n = y.text.len()
     let from: u64 = 0
     while from < n {
-        let to = from
-        while to < n && y.text.byte(to) != '\n' { to += 1 }
+        let to = y.text.find_from("\n", from) ?? n
         let start = from
         while start < to && y.text.byte(start) == ' ' { start += 1 }
         let end = to
@@ -54,24 +53,34 @@ pub fn parse_yaml(source: str) -> Node fails { Unreadable } {
         from = to + 1
     }
     let node = y.block(0)?
-    y.skip()
-    if y.at < y.lines.len() { fail y.bad() }
+    if y.ahead().is_some() { fail y.bad() }
     node
 }
 
 priv fn Yaml.bad(y: Yaml) -> Unreadable { Unreadable { line: std.num.min(y.at + 1, y.lines.len()) } }
 
-priv fn Yaml.skip(mut y: Yaml) {
+priv fn Yaml.ahead(mut y: Yaml) -> Option<Line> {
     while y.at < y.lines.len() {
         let l = y.lines[y.at]
         let marker = l.to - l.from == 3 && y.text[l.from..l.to] == "---"
-        if l.from < l.to && y.text.byte(l.from) != '#' && !marker { return }
+        if l.from < l.to && y.text.byte(l.from) != '#' && !marker { return .Some(l) }
         y.at += 1
     }
+    .None
 }
 
 priv fn Yaml.is_dash(y: Yaml, l: Line) -> bool {
     l.from < l.to && y.text.byte(l.from) == '-' && (l.from + 1 == l.to || y.text.byte(l.from + 1) == ' ')
+}
+
+priv fn Yaml.ends_key(y: Yaml, at: u64) -> bool {
+    y.peek(at) == ':' && (at + 1 == y.text.len() || is_blank(y.peek(at + 1)))
+}
+
+priv fn Yaml.value_at(y: Yaml, from: u64, to: u64) -> Option<u64> {
+    let at = from
+    while at < to && is_blank(y.text.byte(at)) { at += 1 }
+    if at < to && y.text.byte(at) != '#' { .Some(at) } else { .None }
 }
 
 /// Where the colon after a key is, when the line starts with one.
@@ -80,27 +89,25 @@ priv fn Yaml.colon(y: Yaml, l: Line) -> Option<u64> {
     let i = l.from
     let first = y.text.byte(i)
     if first == '{' || first == '[' { return .None }
-    if first == '"' || first == '\'' {
+    let quoted = first == '"' || first == '\''
+    if quoted {
         i += 1
         while i < l.to && y.text.byte(i) != first { i += 1 }
         i += 1
-        return if i < l.to && y.text.byte(i) == ':' && (i + 1 == l.to || is_blank(y.text.byte(i + 1))) { .Some(i) } else { .None }
     }
     while i < l.to {
-        let c = y.text.byte(i)
-        if c == ':' && (i + 1 == l.to || is_blank(y.text.byte(i + 1))) { return .Some(i) }
-        if c == '#' && i > l.from && is_blank(y.text.byte(i - 1)) { return .None }
+        if y.ends_key(i) { return .Some(i) }
+        if quoted || (y.text.byte(i) == '#' && i > l.from && is_blank(y.text.byte(i - 1))) { return .None }
         i += 1
     }
     .None
 }
 
 priv fn Yaml.block(mut y: Yaml, least: u64) -> Node fails { Unreadable } {
-    y.skip()
-    if y.at == y.lines.len() || y.lines[y.at].indent < least { return .Text { s: "" } }
+    let .Some(l) = y.ahead() else { return .Text { s: "" } }
+    if l.indent < least { return .Text { s: "" } }
     y.depth += 1
     if y.depth > DEEPEST { fail y.bad() }
-    let l = y.lines[y.at]
     let node = if y.is_dash(l) { y.list(l.indent)? } else if y.colon(l).is_some() { y.table(l.indent)? } else { y.value(l.from, l.indent)? }
     y.depth -= 1
     node
@@ -108,25 +115,19 @@ priv fn Yaml.block(mut y: Yaml, least: u64) -> Node fails { Unreadable } {
 
 priv fn Yaml.table(mut y: Yaml, indent: u64) -> Node fails { Unreadable } {
     let rows: Vec<(str, Node)> = []
-    while true {
-        y.skip()
-        if y.at == y.lines.len() || y.lines[y.at].indent < indent { break }
-        let l = y.lines[y.at]
+    while y.ahead() is .Some(l) && l.indent >= indent {
         if l.indent > indent { fail y.bad() }
         if y.is_dash(l) { break }
         let .Some(colon) = y.colon(l) else { fail y.bad() }
         let quoted = y.text.byte(l.from) == '"' || y.text.byte(l.from) == '\''
         let key = if quoted { y.text[l.from + 1..colon - 1].clone() } else { trimmed(y.text[l.from..colon]).to_owned() }
-        let from = colon + 1
-        while from < l.to && is_blank(y.text.byte(from)) { from += 1 }
-        if from < l.to && y.text.byte(from) != '#' {
+        if y.value_at(colon + 1, l.to) is .Some(from) {
             rows.push((key, y.value(from, indent)?))
             continue
         }
         y.at += 1
-        y.skip()
         // A list may stand at the same depth as its key.
-        let here = y.at < y.lines.len() && y.lines[y.at].indent == indent && y.is_dash(y.lines[y.at])
+        let here = y.ahead() is .Some(next) && next.indent == indent && y.is_dash(next)
         rows.push((key, if here { y.list(indent)? } else { y.block(indent + 1)? }))
     }
     .Table { rows }
@@ -134,13 +135,8 @@ priv fn Yaml.table(mut y: Yaml, indent: u64) -> Node fails { Unreadable } {
 
 priv fn Yaml.list(mut y: Yaml, indent: u64) -> Node fails { Unreadable } {
     let items: Vec<Node> = []
-    while true {
-        y.skip()
-        if y.at == y.lines.len() || y.lines[y.at].indent != indent || !y.is_dash(y.lines[y.at]) { break }
-        let l = y.lines[y.at]
-        let from = l.from + 1
-        while from < l.to && is_blank(y.text.byte(from)) { from += 1 }
-        if from == l.to || y.text.byte(from) == '#' {
+    while y.ahead() is .Some(l) && l.indent == indent && y.is_dash(l) {
+        let .Some(from) = y.value_at(l.from + 1, l.to) else {
             y.at += 1
             items.push(y.block(indent + 1)?)
             continue
@@ -194,26 +190,23 @@ priv fn Yaml.literal(mut y: Yaml, from: u64, indent: u64) -> Node fails { Unread
     let head = y.plain(from, y.lines[y.at].to)
     let folded = head.starts_with(">")
     y.at += 1
-    let depth: Option<u64> = .None
+    let depth: u64 = 0
     let out = ""
-    let last_was_text = false
     let empties: u64 = 0
     while y.at < y.lines.len() {
         let l = y.lines[y.at]
         if l.from == l.to { empties += 1; y.at += 1; continue }
         if l.indent <= indent { break }
-        let depth_now = depth ?? l.indent
-        depth = .Some(depth_now)
-        if l.indent < depth_now { fail y.bad() }
-        if last_was_text && empties == 0 { out.push(if folded { " " } else { "\n" }) }
-        else { for _ in 0..(empties + if last_was_text && !folded { 1 } else { 0 }) { out.push("\n") } }
-        for _ in depth_now..l.indent { out.push(" ") }
-        out.push(y.text[l.from..l.to])
-        last_was_text = true
+        if depth == 0 { depth = l.indent }
+        if l.indent < depth { fail y.bad() }
+        let text_before = !out.is_empty()
+        if text_before && folded && empties == 0 { out.push(" ") }
+        for _ in 0..(empties + if text_before && !folded { 1 } else { 0 }) { out.push("\n") }
+        out.push(y.text[l.from - (l.indent - depth)..l.to])
         empties = 0
         y.at += 1
     }
-    if last_was_text && !head.contains("-") { out.push("\n") }
+    if !out.is_empty() && !head.contains("-") { out.push("\n") }
     .Text { s: out }
 }
 
