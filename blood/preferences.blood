@@ -1,0 +1,37 @@
+namespace popzlip
+
+@derive(Eq, Show, std.Json)
+pub struct Preference { pub on: bool = true, pub options: Map<str, str> = Map.new() }
+
+pub fn load_preferences(path: str) -> Map<str, Preference> needs { std.sys.Fs } fails { Unusable } {
+    let .Some(text) = read_settings(path)? else { return Map.new() }
+    std.json.decode<Map<str, Preference>>(text) ?? fail .Unparseable
+}
+
+pub fn change_preference(path: str, file: str, change: |mut Preference| -> ()) needs { std.sys.Fs } fails { Unusable, std.sys.IoError } {
+    let all = load_preferences(path)?
+    let one = all.lookup(file) ?? Preference {}
+    change(mut one)
+    if one == (Preference {}) { let _ = all.shift_remove(file) } else { all.insert(file.clone(), one) }
+    replace_file(path, std.json.encode_pretty(all))?
+}
+
+pub fn Extension.prefer(mut e: Extension, p: Preference) {
+    e.on = p.on
+    for f in mut e.fields { if p.options.get_view(f.id) is .Some(value) && f.takes(value) { f.value = value.to_owned() } }
+}
+
+pub fn chosen() -> Vec<Extension> needs { std.sys.Env, std.sys.Fs } fails { Unusable } {
+    let all = installed(extensions_path())
+    let preferences = load_preferences(preferences_path())?
+    for e in mut all { if preferences.get_view(e.file) is .Some(p) { e.prefer(p) } }
+    all
+}
+
+pub fn active() -> Vec<Extension> needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let all = chosen() ?? {
+        std.sys.Stdio.eprintln("popzlip cannot read ${preferences_path()}, so no extension is on.")
+        return []
+    }
+    [e.clone() for e in all if e.on]
+}

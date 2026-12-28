@@ -25,7 +25,30 @@ pub struct Offer {
     pub not_in: Vec<str>
 }
 
-pub struct Extension { pub name: str, pub id: str, pub folder: str, pub options: Vec<(str, str)>, pub offers: Vec<Offer> }
+@derive(Copy, Eq, Show) pub enum Control { Line, Lines, Switch, Pick, Secret, Heading }
+
+@derive(Eq, Show)
+pub struct Field {
+    pub id: str
+    pub control: Control
+    pub label: str
+    pub detail: str
+    pub choices: Vec<(str, str)>
+    pub other: bool
+    pub none: bool
+    pub usual: str
+    pub value: str
+}
+
+pub struct Extension {
+    pub file: str = ""
+    pub name: str
+    pub id: str
+    pub folder: str
+    pub on: bool = true
+    pub fields: Vec<Field>
+    pub offers: Vec<Offer>
+}
 
 /// The selection an extension works on. `text` is the part that its requirements or regex picked.
 pub struct Choice { pub text: str, pub full: str, pub app_id: str, pub app_name: str }
@@ -60,21 +83,49 @@ priv fn yes(value: str) -> bool { value == "true" || value == "1" || value == "y
 
 priv fn cannot(why: str) -> How { .Cannot { why: why.clone() } }
 
+priv fn Field.from_node(o: Node) -> Field {
+    let values = o.texts("values")
+    let names = o.texts("valuelabels")
+    let set = o.get("defaultvalue")
+    let kind = o.text("type")
+    let value = if set is .Some(.Text { s }) { s.clone() } else if kind == "boolean" { "true" } else if values.len() > 0 { values[0].clone() } else { "" }
+    let usual = if kind == "boolean" { if yes(value) { "1" } else { "0" } } else { value }
+    let label = o.text("label")
+    Field {
+        id: std.text.ascii_lower_str(o.text("identifier"))
+        control: match kind {
+            "boolean" => .Switch, "secret" | "password" => .Secret, "heading" => .Heading
+            _ => if !values.is_empty() { .Pick } else if yes(o.text("multiline")) { .Lines } else { .Line }
+        }
+        label: if label.is_empty() { o.text("identifier") } else { label }
+        detail: o.text("description")
+        choices: [(values[i].clone(), if i < names.len() { names[i].clone() } else { values[i].clone() }) for i in 0..values.len()]
+        other: kind == "string" || yes(o.text("allowother"))
+        none: yes(o.text("allownone"))
+        value: usual.clone()
+        usual
+    }
+}
+
+pub fn Field.takes(f: Field, value: str) -> bool {
+    match f.control {
+        .Line | .Lines => true
+        .Switch => value == "0" || value == "1"
+        .Pick => {
+            for (one, _) in f.choices { if one == value { return true } }
+            f.other || (f.none && value.is_empty())
+        }
+        .Secret | .Heading => false
+    }
+}
+
 /// Settings from a file named `file` inside `folder`. `script` is the file itself when it is a script with settings in comments.
 pub fn Extension.from_node(raw: Node, folder: str, script: str) -> Extension {
     let root = tidy(raw)
-    let options: Vec<(str, str)> = []
-    for o in root.many("options") {
-        let values = o.texts("values")
-        let set = o.get("defaultvalue")
-        let kind = o.text("type")
-        let value = if set is .Some(.Text { s }) { s.clone() } else if kind == "boolean" { "true" } else if values.len() > 0 { values[0].clone() } else { "" }
-        let shown = if kind == "boolean" { if yes(value) { "1" } else { "0" } } else { value }
-        options.push((std.text.ascii_lower_str(o.text("identifier")), shown))
-    }
+    let fields = [Field.from_node(o) for o in root.many("options")]
     let name = root.text("name")
     let id = root.text("identifier")
-    let e = Extension { name: if name.is_empty() { leaf(folder) } else { name.clone() }, id: if id.is_empty() { name } else { id }, folder: folder.clone(), options, offers: [] }
+    let e = Extension { name: if name.is_empty() { leaf(folder) } else { name.clone() }, id: if id.is_empty() { name } else { id }, folder: folder.clone(), fields, offers: [] }
     let parts = root.many("actions")
     if parts.is_empty() { parts = root.many("action") }
     if parts.is_empty() { parts.push(.Table { rows: [] }) }
@@ -216,7 +267,7 @@ priv fn stroke_of(n: Node) -> Option<Stroke> {
 pub fn Extension.value(e: Extension, name: str, c: Choice) -> Option<str> {
     let key = std.text.ascii_lower_str(name).replace("_", " ")
     if key.starts_with("option ") {
-        for (id, value) in e.options { if id.replace("_", " ") == key[7..key.len()] { return .Some(value.clone()) } }
+        for f in e.fields { if f.id.replace("_", " ") == key[7..key.len()] { return .Some(f.value.clone()) } }
         return .Some("")
     }
     match key {
@@ -371,7 +422,7 @@ pub fn shebang(text: str) -> Vec<str> {
 
 priv fn broken(path: str, why: str) -> Extension {
     let o = Offer { title: "", how: cannot(why), needs: [], regex: "", before: "", after: "", only_in: [], not_in: [] }
-    Extension { name: leaf(path), id: "", folder: path.clone(), options: [], offers: [o] }
+    Extension { name: leaf(path), id: "", folder: path.clone(), fields: [], offers: [o] }
 }
 
 pub fn read_extension(folder: str, file: str) -> Extension needs { std.sys.Fs } {
@@ -404,10 +455,13 @@ pub fn installed(folder: str) -> Vec<Extension> needs { std.sys.Fs } {
     let out: Vec<Extension> = []
     for name in names {
         let path = std.path.join(folder, name)
-        if !name.ends_with(".popclipext") { out.push(read_extension(folder, name)); continue }
-        let configs = [f.name.clone() for f in std.sys.Fs.list(path) ?? [] if f.name.starts_with("Config.") || f.name == "Config"]
-        configs.sort()
-        out.push(read_extension(path, if configs.is_empty() { "Config" } else { configs[configs.len() - 1].clone() }))
+        let e = if name.ends_with(".popclipext") {
+            let configs = [f.name.clone() for f in std.sys.Fs.list(path) ?? [] if f.name.starts_with("Config.") || f.name == "Config"]
+            configs.sort()
+            read_extension(path, if configs.is_empty() { "Config" } else { configs[configs.len() - 1].clone() })
+        } else { read_extension(folder, name) }
+        e.file = name.clone()
+        out.push(e)
     }
     out
 }

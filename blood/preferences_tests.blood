@@ -1,0 +1,84 @@
+namespace popzlip
+
+const ASKS: str = "name: Asks
+url: https://x.y/{popclip option greeting}
+options:
+- { identifier: Greeting, type: string, label: Say this, description: Comes first., default value: hi }
+- { identifier: note, type: string, multiline: true }
+- { identifier: loud, type: boolean }
+- { identifier: quiet, type: boolean, default value: false }
+- { identifier: size, type: multiple, values: [s, m], value labels: [Small], allow none: true }
+- { identifier: colour, type: multiple, values: [red, blue], default value: blue, allow other: true }
+- { identifier: key, type: secret, label: API key }
+- { identifier: about, type: heading, label: About }
+"
+
+fn field(e: Extension, id: str) -> Field { for f in e.fields { if f.id == id { return f.clone() } }; e.fields[99].clone() }
+
+fn asks(preference: Preference) -> Extension { let e = from(ASKS); e.prefer(preference); e }
+
+fn given(id: str, value: str) -> str {
+    let p = Preference {}
+    p.options.insert(id.clone(), value.clone())
+    field(asks(p), id).value.clone()
+}
+
+test "an extension's options say how to ask for them" {
+    let e = from(ASKS)
+    assert [f.control for f in e.fields] == [Control.Line, .Lines, .Switch, .Switch, .Pick, .Pick, .Secret, .Heading]
+    assert [f.value.clone() for f in e.fields] == ["hi", "", "1", "0", "s", "blue", "", ""]
+    assert field(e, "greeting").label == "Say this" && field(e, "greeting").detail == "Comes first."
+    assert field(e, "note").label == "note" && field(e, "key").label == "API key"
+    assert field(e, "size").choices == [("s", "Small"), ("m", "m")]
+}
+test "an option only takes a value that fits it" {
+    assert given("greeting", "yo") == "yo" && given("greeting", "") == ""
+    assert given("loud", "0") == "0" && given("loud", "no") == "1"
+    assert given("size", "m") == "m" && given("size", "") == "" && given("size", "xl") == "s"
+    assert given("colour", "green") == "green" && given("colour", "red") == "red"
+    assert given("key", "secret") == "" && given("about", "x") == ""
+}
+test "a changed option reaches links and scripts" {
+    let p = Preference {}
+    p.options.insert("greeting", "yo")
+    let e = asks(p)
+    assert e.link("https://x.y/{popclip option greeting}", false, false, said("t")) == "https://x.y/yo"
+    assert e.value("option_Greeting", said("t")) == .Some("yo")
+    assert e.on && !asks(Preference { on: false }).on
+}
+test "changes survive, defaults are not written down, and a broken file is never written over" {
+    provide { std.sys.MemFs } {
+        let path = "/c/popzlip/extensions.json"
+        assert load_preferences(path)?.is_empty()
+        change_preference(path, "a.yaml") { mut p => p.on = false }?
+        change_preference(path, "b \"é\".yaml") { mut p => p.options.insert("size", "m") }?
+        let all = load_preferences(path)?
+        assert !all.get("a.yaml")?.on && all.get("a.yaml")?.options.is_empty()
+        assert all.get("b \"é\".yaml")?.options.get("size")? == "m" && all.get("b \"é\".yaml")?.on
+        change_preference(path, "a.yaml") { mut p => p.on = true }?
+        assert load_preferences(path)?.keys() == ["b \"é\".yaml"]
+        assert std.sys.Fs.list("/c/popzlip")?.len() == 1
+        for text in ["", "[]", "{\"a\":1}", "{\"a\":{\"on\":\"no\"}}", "{\"a\":{\"options\":{\"b\":1}}}", "{\"a\":{}"] {
+            std.sys.write_text(path, text)?
+            let changed: Option<()> = try change_preference(path, "a") { mut p => p.on = false }
+            assert changed.is_none()
+            assert std.sys.Fs.read_text(path)? == text
+        }
+    }
+}
+test "the extensions popzlip uses carry the person's choices" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Env.TestControl.set("XDG_CONFIG_HOME", "/c")
+        std.sys.Fs.make_dir_all("/c/popzlip/extensions/B.popclipext")?
+        std.sys.write_text("/c/popzlip/extensions/a.yaml", ASKS)?
+        std.sys.write_text("/c/popzlip/extensions/B.popclipext/Config.yaml", "name: Second\nurl: x")?
+        change_preference(preferences_path(), "a.yaml") { mut p => p.options.insert("greeting", "yo") }?
+        change_preference(preferences_path(), "B.popclipext") { mut p => p.on = false }?
+        change_preference(preferences_path(), "gone.yaml") { mut p => p.on = false }?
+        let all = chosen()?
+        assert [e.file.clone() for e in all] == ["B.popclipext", "a.yaml"]
+        assert !all[0].on && all[1].on && field(all[1], "greeting").value == "yo"
+        std.sys.write_text(preferences_path(), "{")?
+        assert (try chosen()).is_err()
+    }
+}

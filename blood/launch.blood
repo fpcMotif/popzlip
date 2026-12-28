@@ -39,7 +39,7 @@ priv fn Extension.variables(e: Extension, c: Choice) -> Vec<str> {
     for name in ["text", "full text", "urlencoded text", "bundle identifier", "app name", "extension identifier"] {
         out.push("POPCLIP_${std.text.ascii_upper_str(name).replace(" ", "_")}=${e.value(name, c) ?? ""}")
     }
-    for (id, value) in e.options { out.push("POPCLIP_OPTION_${std.text.ascii_upper_str(id).replace(" ", "_").replace("-", "_")}=$value") }
+    for f in e.fields { out.push("POPCLIP_OPTION_${std.text.ascii_upper_str(f.id).replace(" ", "_").replace("-", "_")}=${f.value}") }
     out
 }
 

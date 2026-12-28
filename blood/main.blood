@@ -58,11 +58,14 @@ priv fn config_command(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, st
 }
 
 priv fn list_extensions() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
-    let all = installed(extensions_path())
+    let picked: Option<Vec<Extension>> = try chosen()
+    let readable = picked.is_some()
+    let all = picked ?? installed(extensions_path())
     if all.is_empty() { out("No extensions. Put .popclipext folders or snippet files in ${extensions_path()}")? }
     for e in all { for o in e.offers {
         let part = if o.title.is_empty() || o.title == e.name { "" } else { ": ${o.title}" }
-        out(if o.how is .Cannot { why } { "no   ${e.name}$part, because $why" } else { "yes  ${e.name}$part" })?
+        let why = if o.how is .Cannot { why } { why.clone() } else if !readable { "popzlip cannot read ${preferences_path()}" } else if e.on { "" } else { "it is switched off" }
+        out(if why.is_empty() { "yes  ${e.name}$part" } else { "no   ${e.name}$part, because $why" })?
     } }
 }
 
@@ -118,7 +121,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std
     let Parsed { options, rest } = move parsed
     provide { Mac, MacDesk, MacFront, MacGauge, MacHost } {
         match word(rest, 0) {
-            "" => start(load(config_path()) ?? Config {}, installed(extensions_path()), move options)
+            "" => start(load(config_path()) ?? Config {}, active(), move options)
             "--mcp" => serve(load(config_path()) ?? Config {})?
             "config" => return config_command(rest)?
             "extensions" => list_extensions()?
