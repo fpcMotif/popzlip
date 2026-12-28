@@ -260,6 +260,7 @@ priv fn hex_of(text: str, from: u64, n: u64) -> Option<u32> {
     for i in from..from + n {
         let c = std.text.ascii_lower(text.byte(i))
         let digit = if c >= '0' && c <= '9' { c - '0' } else if c >= 'a' && c <= 'f' { c - 'a' + 10 } else { return .None }
+        if out > 0xFFFFFFF { return .None }
         out = out * 16 + digit.to_u32()
     }
     .Some(out)

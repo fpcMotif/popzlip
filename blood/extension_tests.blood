@@ -65,6 +65,8 @@ test "YAML and JSON settings are read" {
 test "plist settings are read" {
     let ok = parse_plist("<?xml version=\"1.0\"?><!DOCTYPE plist><plist version=\"1.0\"><!-- a > b --><dict><key>A &amp; b</key><array><string>&#233;&lt;</string><true/><integer>7</integer><string/></array></dict></plist>")?
     assert flat(ok) == "{A & b=[é<,true,7,]}"
+    assert flat(parse_plist("<plist><string>&#x000000041;</string></plist>")?) == "A"
+    assert (try parse_plist("<plist><string>&#xFFFFFFFFF;</string></plist>")).is_err()
 }
 test "no cut-off file stops the app" {
     for i in 0..WIDE.len() { if WIDE.is_char_boundary(i) { assert flat(parse_yaml(WIDE[0..i].clone()) ?? Node.List { items: [] }) != "?"; assert flat(parse_yaml(WIDE[i..WIDE.len()].clone()) ?? Node.List { items: [] }) != "?" } }
