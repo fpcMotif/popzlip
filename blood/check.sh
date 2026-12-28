@@ -7,8 +7,8 @@ mkdir -p build
 exec > >(tee build/check.log) 2>&1
 [ "$(uname -sm)" = "Darwin arm64" ] || { echo "This needs an Apple silicon Mac."; exit 1; }
 xcrun --find clang >/dev/null || { echo "Install Xcode's command line tools first: xcode-select --install"; exit 1; }
-version=0.0.22
-sum=c25990eff1787df0a1be04a66173f5f46c32d0c9c90766ec3b28a70d6f17d5c4
+version=0.0.25
+sum=d480f13c805a11a829297fd5dcc9cb0cef71fbcbbacae87725dd3edaabdbe566
 blood=$(command -v blood || true)
 if [ -z "$blood" ] || ! "$blood" --version 2>/dev/null | grep -qF "blood $version "; then
     blood="$PWD/.tools/blood-$version/blood"
