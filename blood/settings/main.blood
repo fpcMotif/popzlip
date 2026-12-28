@@ -1,0 +1,70 @@
+namespace settings
+
+const TITLE: str = "Popzlip Settings"
+
+priv fn read() -> Loaded needs { std.sys.Env, std.sys.Fs } {
+    let folder = popzlip.extensions_path()
+    let picked: Option<Vec<popzlip.Extension>> = try popzlip.chosen()
+    let config: Option<popzlip.Config> = try popzlip.load(popzlip.config_path())
+    let readable = picked.is_some()
+    Loaded { extensions: picked ?? popzlip.installed(folder), readable, folder, theme: (config ?? popzlip.Config {}).theme }
+}
+
+priv fn Todo.save(t: Todo) needs { std.sys.Env, std.sys.Fs } fails { popzlip.Unusable, std.sys.IoError } {
+    match t {
+        .SetTheme { name } => {
+            let c = popzlip.load(popzlip.config_path())?
+            c.theme = name.clone()
+            popzlip.save(popzlip.config_path(), c)?
+        }
+        .SetOn { file, on } => popzlip.change_preference(popzlip.preferences_path(), file) { mut p => p.on = on }?
+        .SetOption { file, id, value } => popzlip.change_preference(popzlip.preferences_path(), file) { mut p =>
+            if value is .Some(text) { p.options.insert(id.clone(), text.clone()) } else { let _ = p.options.shift_remove(id) }
+        }?
+        .Reload | .OpenAccess => {}
+    }
+}
+
+priv fn Model.carry_out(mut m: Model, t: Todo) needs { popzlip.Mac, std.sys.Env, std.sys.Fs } {
+    match t {
+        .OpenAccess => { let _ = popzlip.Mac.accessibility_settings() }
+        .Reload => m.reload(read())
+        _ => {
+            let saved: Option<()> = try t.save()
+            if saved.is_some() { m.problem = ""; popzlip.Mac.tell_changed(); return }
+            m.reload(read())
+            m.problem = "Popzlip could not save this in ${if t is .SetTheme { .. } { popzlip.config_path() } else { popzlip.preferences_path() }}."
+        }
+    }
+}
+
+priv fn window(m: Model, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
+    sh.window_with(ui.app.MAIN, TITLE, ui.app.WindowSpec {
+        kind: .Standard { initial_size: ui.app.Size.new(560.0, 640.0), min: .Some(ui.app.Size.new(440.0, 360.0)) }
+        theme: if look(m.loaded.theme).is_dark() { .Dark } else { .Light }
+    })
+    sh.on_change { info => Msg.Focus { on: info.focused } }
+    sh.every("access", std.time.seconds(1), Msg.Tick)
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs } {
+    provide { ui.WindowHost, popzlip.Mac } {
+        let m = Model.new(read(), popzlip.Access.of(popzlip.Mac.reported()))
+        let r = ui.app.Runner.open<ui.app.Main, Msg>()
+        defer r.close()
+        let dressed = false
+        while r.next(mut m, window, { _id, s, mut v => ui.App.draw(s, mut v) }, { mut s, move msg, mut cmds => ui.App.on(mut s, msg, mut cmds) }) {
+            if !dressed && r.is_open(ui.app.MAIN) {
+                dressed = true
+                let metal = false
+                let _ = r.with_window(ui.app.MAIN) { mut sh => let _ = sh.set_dock_icon_visible(false); metal = dress(mut sh) }
+                m.metal = metal
+                r.invalidate(ui.app.MAIN)
+            }
+            for t in std.mem.take(mut m.todo) { m.carry_out(t); r.invalidate(ui.app.MAIN) }
+            let access = popzlip.Access.of(popzlip.Mac.reported())
+            if access != m.access { m.access = access; r.invalidate(ui.app.MAIN) }
+        }
+    }
+    0
+}

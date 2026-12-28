@@ -1,0 +1,13 @@
+namespace settings
+
+pub fn look(name: str) -> hero.theme.Theme {
+    match name {
+        "light" => hero.theme.Theme.light()
+        "blood" => hero.theme.Theme.skin(.Dark, .BloodRed)
+        _ => hero.theme.Theme.dark()
+    }
+}
+
+pub fn dress(mut _sh: ui.Window) -> bool needs { ui.WindowHost } { false }
+
+pub fn header<Msg>(mut _v: ui.View<Msg>, _theme: str, _metal: bool, _share: f32) {}

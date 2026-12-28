@@ -1,0 +1,54 @@
+namespace settings
+
+pub struct Loaded { pub extensions: Vec<popzlip.Extension>, pub readable: bool, pub folder: str, pub theme: str }
+
+pub enum Todo { SetTheme { name: str }, SetOn { file: str, on: bool }, SetOption { file: str, id: str, value: Option<str> }, Reload, OpenAccess }
+
+pub enum Msg { Tick, Focus { on: bool }, OpenAccess, Theme { name: str }, Switch { file: str, on: bool } }
+
+pub struct Model {
+    pub loaded: Loaded
+    pub access: popzlip.Access
+    pub problem: str = ""
+    pub metal: bool = false
+    pub todo: Vec<Todo> = []
+}
+
+pub fn Model.new(move loaded: Loaded, access: popzlip.Access) -> Model { Model { loaded, access } }
+
+pub fn Model.reload(mut m: Model, move loaded: Loaded) { m.loaded = loaded }
+
+pub fn Model.share(m: Model) -> f32 {
+    let on: u64 = 0
+    let all: u64 = 0
+    for e in m.loaded.extensions {
+        if e.offers.is_empty() || e.offers[0].how is .Cannot { .. } { continue }
+        all += 1
+        if e.on { on += 1 }
+    }
+    if all == 0 { 0.0 } else { on.to_f32() / all.to_f32() }
+}
+
+impl ui.App<Msg> for Model {
+    fn draw(m: Self, mut v: ui.View<Msg>) {
+        let t = look(m.loaded.theme)
+        v.col("page", ui.Box { h: .Fill, gap: 16.0, pad: ui.Insets.all(20.0), style: v.style(ui.Style { bg: .Some(hero.ink(t.background)) }) }) { mut v =>
+            header(mut v, m.loaded.theme, m.metal, m.share())
+            for e in m.loaded.extensions {
+                hero.switch(mut v, e.file, e.name, e.on, t, hero.Choice {}, Msg.Switch { file: e.file.clone(), on: !e.on })
+            }
+        }
+    }
+    fn on(mut m: Self, msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+        match msg {
+            .Tick => {}
+            .Focus { on } => if on { m.todo.push(.Reload) }
+            .OpenAccess => m.todo.push(.OpenAccess)
+            .Theme { name } => { m.loaded.theme = name.clone(); m.todo.push(.SetTheme { name: name.clone() }) }
+            .Switch { file, on } => {
+                for e in mut m.loaded.extensions { if e.file == file { e.on = on } }
+                m.todo.push(.SetOn { file: file.clone(), on })
+            }
+        }
+    }
+}
