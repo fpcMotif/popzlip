@@ -4,11 +4,11 @@ namespace popzlip
 const FRAME: Rect = Rect { x: 200.0, y: 100.0, w: 160.0, h: 30.0 }
 
 /// Bugs that scriptc/STATE_MACHINES.md describes as fixed. The check must find each one when it is put back.
-@derive(Copy, Eq) enum Bug { None, PopupPressSelects, ReleaseWithoutPressSelects, OldReadSurvivesPress }
+@derive(Copy, Eq) enum Bug { None, PopupPressSelects, ReleaseWithoutPressSelects, OldReadSurvivesPress, ClosedPopupReturns }
 
-@derive(Copy, Eq, Hash, Show) enum Move { PressText, PressPopup, Drag, ReleaseHere, ReleaseFar, ReleaseDouble, Scroll, Escape, Read, ReadEmpty, Act }
+@derive(Copy, Eq, Hash, Show) enum Move { PressText, PressPopup, Drag, ReleaseHere, ReleaseFar, ReleaseDouble, ReleaseSeen, Scroll, Escape, Read, ReadEmpty, Act }
 
-@derive(Copy, Eq, Hash, Show) enum Fault { None, ReadAfterPress, SelectionLost, SelectionFromPopup, SelectionWithoutPress, PopupStays }
+@derive(Copy, Eq, Hash, Show) enum Fault { None, ReadAfterPress, SelectionLost, SelectionFromPopup, SelectionWithoutPress, PopupStays, PopupReturns }
 
 /// What really happened, kept apart from what the session believes.
 @derive(Copy, Eq, Hash, Show) enum Finger { Up, OnText, OnPopup }
@@ -19,6 +19,7 @@ const FRAME: Rect = Rect { x: 200.0, y: 100.0, w: 160.0, h: 30.0 }
     finger: Finger
     /// The newest selection, until something is pressed again or it is read.
     fresh: Option<i32>
+    closed: bool
     fault: Fault
 }
 
@@ -28,15 +29,22 @@ fn input_of(m: Move) -> Option<Input> {
     match m {
         .PressText => .Some(.Down { x: 10.0, y: 400.0 }), .PressPopup => .Some(.Down { x: 210.0, y: 110.0 }), .Drag => .Some(.Drag)
         .ReleaseHere => .Some(.Up { x: 11.0, y: 400.0, clicks: 1 }), .ReleaseFar => .Some(.Up { x: 90.0, y: 400.0, clicks: 1 })
-        .ReleaseDouble => .Some(.Up { x: 10.0, y: 400.0, clicks: 2 }), .Scroll => .Some(.Scroll), .Escape => .Some(.Key { code: 0x35 })
+        .ReleaseDouble | .ReleaseSeen => .Some(.Up { x: 10.0, y: 400.0, clicks: 2 }), .Scroll => .Some(.Scroll), .Escape => .Some(.Key { code: 0x35 })
         .Read | .ReadEmpty | .Act => .None
     }
 }
 
 fn break_it(bug: Bug, mut s: Session, m: Move) {
-    let release = m == .ReleaseHere || m == .ReleaseFar || m == .ReleaseDouble
+    let release = m == .ReleaseHere || m == .ReleaseFar || m == .ReleaseDouble || m == .ReleaseSeen
     if bug == .PopupPressSelects && release && s.press is .Held { x, y, drags, .. } { s.press = .Held { x, y, drags, in_popup: false } }
     if bug == .ReleaseWithoutPressSelects && release && s.press == .Released { s.press = .Held { x: 0.0, y: 0.0, drags: 2, in_popup: false } }
+}
+
+fn close(bug: Bug, mut w: World) {
+    let grab_before = w.session.grab
+    if w.session.is_shown() && w.fresh.is_some() { w.closed = true }
+    w.session.hide()
+    if bug == .ClosedPopupReturns { w.session.grab = grab_before }
 }
 
 fn react(bug: Bug, mut w: World, m: Move, input: Input) {
@@ -46,10 +54,11 @@ fn react(bug: Bug, mut w: World, m: Move, input: Input) {
     break_it(bug, mut w.session, m)
     let out = w.session.on(input)
     if bug == .OldReadSurvivesPress && input is .Down { .. } { w.session.grab = grab_before }
-    if out.dismiss { w.session.hide() }
+    if out.dismiss { close(bug, mut w) }
     if m == .PressText || m == .PressPopup {
         w.finger = if on_popup { .OnPopup } else { .OnText }
         w.fresh = .None
+        w.closed = false
         if !on_popup && w.session.is_shown() { w.fault = .PopupStays }
     }
     if (m == .Scroll || m == .Escape) && w.session.is_shown() { w.fault = .PopupStays }
@@ -59,6 +68,8 @@ fn react(bug: Bug, mut w: World, m: Move, input: Input) {
             if w.finger == .OnPopup { w.fault = .SelectionFromPopup }
             w.timers.push(turn)
             w.fresh = .Some(turn)
+            w.closed = false
+            if m == .ReleaseSeen { let _ = w.session.show(FRAME) }
         }
         w.finger = .Up
     }
@@ -73,26 +84,27 @@ fn read(mut w: World, has_text: bool) {
     let allowed = w.fresh == .Some(turn)
     let taken = w.session.take_grab(turn)
     if taken && !allowed { w.fault = .ReadAfterPress }
-    if !taken && allowed { w.fault = .SelectionLost }
+    if taken && allowed && w.closed { w.fault = .PopupReturns }
+    if !taken && allowed && !w.closed { w.fault = .SelectionLost }
     if taken {
         w.fresh = .None
-        if has_text { let _ = w.session.show(FRAME) }
+        if !has_text { w.session.hide() } else if !w.session.is_shown() { let _ = w.session.show(FRAME) }
     }
 }
 
 impl verify.Model<World, Move> for Rules {
-    fn init(_m: Self, mut out: Vec<World>) { out.push(World { session: Session {}, timers: [], finger: .Up, fresh: .None, fault: .None }) }
+    fn init(_m: Self, mut out: Vec<World>) { out.push(World { session: Session {}, timers: [], finger: .Up, fresh: .None, closed: false, fault: .None }) }
     fn actions(_m: Self, w: World, mut out: Vec<Move>) {
         if w.session.turn >= 12 || w.fault != .None { return }
         // A press can be missed while a screenshot is taken, so a release may come at any time.
-        for m in [Move.PressText, .PressPopup, .Drag, .ReleaseHere, .ReleaseFar, .ReleaseDouble, .Scroll, .Escape] { out.push(m) }
+        for m in [Move.PressText, .PressPopup, .Drag, .ReleaseHere, .ReleaseFar, .ReleaseDouble, .ReleaseSeen, .Scroll, .Escape] { out.push(m) }
         if !w.timers.is_empty() { out.push(.Read); out.push(.ReadEmpty) }
         if w.session.is_shown() { out.push(.Act) }
     }
     fn step(m: Self, w: World, a: Move) -> Option<World> {
         let next = w.clone()
         if input_of(a) is .Some(input) { react(m.bug, mut next, a, input) }
-        else if a == .Act { next.session.hide() }
+        else if a == .Act { close(m.bug, mut next) }
         else { read(mut next, a == .Read) }
         .Some(next)
     }
@@ -113,11 +125,14 @@ test "no order of events breaks a rule" {
 }
 test "the check finds a popup press that counts as a selection" {
     let steps = shortest(.PopupPressSelects)
-    assert steps.contains(.PressPopup) && steps.len() == 5
+    assert steps.contains(.PressPopup) && steps.len() == 4
 }
 test "the check finds a selection without a press" { assert shortest(.ReleaseWithoutPressSelects) == [Move.ReleaseHere] }
 test "the check finds a read that a new press should have stopped" {
     assert shortest(.OldReadSurvivesPress) == [Move.PressText, .ReleaseDouble, .PressText, .Read]
+}
+test "the check finds a closed popup that comes back" {
+    assert shortest(.ClosedPopupReturns) == [Move.PressText, .ReleaseSeen, .Scroll, .Read]
 }
 
 fn drag_select(mut s: Session, to: f64) -> Option<i32> {

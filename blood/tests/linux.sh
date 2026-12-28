@@ -9,6 +9,8 @@ diff tests/daemon.expected <(POPZLIP_FAKE=tests/daemon.txt build/popzlip 2>&1)
 echo "The app did what tests/daemon.expected says."
 diff tests/extensions.expected <(SHELL=/bin/bash XDG_CONFIG_HOME=$PWD/tests/config POPZLIP_FAKE=tests/extensions.txt build/popzlip 2>&1)
 echo "The extensions did what tests/extensions.expected says."
+diff tests/look.expected <(POPZLIP_FAKE=tests/look.txt build/popzlip 2>&1)
+echo "The popup came at once and stayed closed when tests/look.expected says so."
 pids=()
 for seed in 1 2 3 4; do bun tests/parity.ts build/popzlip 15000 "$seed" & pids+=($!); done
 for pid in "${pids[@]}"; do wait "$pid"; done

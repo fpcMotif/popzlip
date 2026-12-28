@@ -1,0 +1,26 @@
+grant
+wait 1100
+ax first words
+down 100 500
+up 100 500 2
+ax other words
+wait 100
+key 53
+down 100 500
+up 100 500 2
+key 53
+wait 100
+down 100 500
+up 100 500 2
+wait 100
+scroll
+ax fourth
+down 100 500
+up 100 500 2
+front 1
+wait 100
+front 77
+down 100 500
+up 100 500 2
+click 0
+wait 100

@@ -70,7 +70,10 @@ pub fn Session.show(mut s: Session, frame: Rect) -> i32 {
     s.turn
 }
 
-pub fn Session.hide(mut s: Session) { s.popup = .Hidden }
+pub fn Session.hide(mut s: Session) {
+    s.popup = .Hidden
+    s.grab = .None
+}
 
 pub fn Session.is_showing(s: Session, turn: i32) -> bool { if s.popup is .Shown { turn: now, .. } { now == turn } else { false } }
 

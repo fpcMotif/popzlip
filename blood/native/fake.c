@@ -17,7 +17,7 @@ static timer g_timers[256];
 static size_t g_timer_count = 0, g_head = 0, g_tail = 0;
 static FILE *g_script = NULL;
 static char *g_clip = NULL, *g_saved = NULL;
-static char g_ax[4096], g_copy[4096];
+static char g_ax[4096], g_copy[4096], g_face[8192] = "";
 static int32_t g_changes = 1, g_front = 77, g_buttons = 0;
 static char g_app[256] = "com.example.app";
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -84,15 +84,16 @@ double pz_text_width(const uint8_t *text, size_t len, double size, bool bold) { 
 void pz_panel_create(double r, double a, double b, double c, double d) { (void)r; (void)a; (void)b; (void)c; (void)d; }
 void pz_panel_set_label_color(double r, double g, double b, double a) { (void)r; (void)g; (void)b; (void)a; }
 void pzb_panel_glass(double radius, bool dark) { (void)radius; (void)dark; }
-void pz_panel_clear(void) { g_buttons = 0; }
+void pz_panel_clear(void) { g_buttons = 0; g_face[0] = 0; }
 void pz_panel_add_button(int32_t id, const uint8_t *text, size_t len, double x, double y, double w, double h, double size) {
     (void)y; (void)h; (void)size;
     g_buttons++;
-    LOG("button %d %.*s x=%g w=%g", id, (int)len, (const char *)text, x, w);
+    size_t used = strlen(g_face);
+    snprintf(g_face + used, sizeof g_face - used, "mac: button %d %.*s x=%g w=%g\n", id, (int)len, (const char *)text, x, w);
 }
 void pz_panel_add_separator(double x, double y, double h, double r, double g, double b, double a) { (void)x; (void)y; (void)h; (void)r; (void)g; (void)b; (void)a; }
 void pz_panel_set_frame(double x, double y, double w, double h) { LOG("frame %g %g %g %g", x, y, w, h); }
-void pz_panel_show(void) { g_visible = true; LOG("show"); }
+void pz_panel_show(void) { g_visible = true; fputs(g_face, stderr); LOG("show"); }
 void pz_panel_hide(void) { if (g_visible) LOG("hide"); g_visible = false; }
 
 static void put(double kind, double x, double y, double detail) {

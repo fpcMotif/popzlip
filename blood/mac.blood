@@ -49,12 +49,6 @@ pub extern service Mac {
 
 const FIRST_READ: u64 = 16384
 
-priv fn zeros(n: u64) -> Vec<u8> {
-    let out: Vec<u8> = Vec.with_capacity(n)
-    for _ in 0..n { out.push(0) }
-    out
-}
-
 @derive(Copy) priv enum Source { Clipboard, Selection { app: i32 }, FrontApp, Task { id: i32 } }
 
 priv fn Source.read(s: Source, mut buf: Vec<u8>) -> i32 needs { Mac } {
@@ -63,10 +57,10 @@ priv fn Source.read(s: Source, mut buf: Vec<u8>) -> i32 needs { Mac } {
 
 /// The shim answers with a byte count, or with minus the size it needs.
 priv fn Source.text(s: Source) -> str needs { Mac } {
-    let buf = zeros(FIRST_READ)
+    let buf = std.Vec.zeroed_u8(FIRST_READ)
     let n = s.read(mut buf)
     if n < 0 {
-        buf = zeros((0 - n).to_u64())
+        buf = std.Vec.zeroed_u8((0 - n).to_u64())
         n = s.read(mut buf)
     }
     if n <= 0 { return "" }

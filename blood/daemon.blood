@@ -59,6 +59,7 @@ priv struct Daemon {
     options: Options
     session: Session
     shown: Shown
+    drawn: Vec<str>
     extensions: Vec<Extension>
     jobs: Vec<Job>
     watching: bool
@@ -124,12 +125,16 @@ priv fn Daemon.show(mut d: Daemon, text: str, move buttons: Vec<Button>, x: f64,
     }
     let frame = place(Rect { x, y, w: 1.0, h: 1.0 }, plan.width, HEIGHT, screen)
     Mac.panel_frame(frame.x, frame.y, frame.w, frame.h)
-    Mac.panel_clear()
-    let line = theme(d.config.theme).line
-    for l in plan.lines { Mac.panel_line(l.x, l.y, l.h, line.r, line.g, line.b, line.a) }
-    for i in 0..buttons.len() {
-        let b = plan.buttons[i]
-        Mac.panel_button(i.to_i32(), std.bytes.of_str(labels[i]), b.x, b.y, b.w, b.h, FONT)
+    labels.truncate(buttons.len())
+    if labels != d.drawn {
+        Mac.panel_clear()
+        let line = theme(d.config.theme).line
+        for l in plan.lines { Mac.panel_line(l.x, l.y, l.h, line.r, line.g, line.b, line.a) }
+        for i in 0..buttons.len() {
+            let b = plan.buttons[i]
+            Mac.panel_button(i.to_i32(), std.bytes.of_str(labels[i]), b.x, b.y, b.w, b.h, FONT)
+        }
+        d.drawn = labels
     }
     Mac.panel_show()
     d.shown = Shown { text: text.clone(), buttons }
@@ -180,11 +185,23 @@ priv fn Daemon.simulate(mut d: Daemon, text: str) needs { Mac, Host } {
     d.present(text, d.at.0, d.at.1)
 }
 
+priv fn Daemon.look(mut d: Daemon) needs { Mac, Host, Front, std.sys.Stdio } {
+    let text = accessibility_text()
+    if !text.is_empty() { d.offer(text, d.released_at) }
+}
+
 priv fn Daemon.grab(mut d: Daemon) needs { Mac, Host, Front, Desk, std.sys.Stdio } {
     let from = Mac.now()
     let text = read_selection()
+    let seen = if d.session.is_shown() { d.shown.text.clone() } else { "" }
+    if text.is_empty() {
+        if !seen.is_empty() { d.dismiss() }
+        d.trace("grab ${std.text.fmt_f64_fixed(Mac.now() - from, 2)} ms: no selected text")
+    } else if text != seen { d.offer(text, from) }
+}
+
+priv fn Daemon.offer(mut d: Daemon, text: str, from: f64) needs { Mac, Host, std.sys.Stdio } {
     let took = std.text.fmt_f64_fixed(Mac.now() - from, 2)
-    if text.is_empty() { d.trace("grab $took ms: no selected text"); return }
     d.present(text, d.at.0, d.at.1)
     let total = std.text.fmt_f64_fixed(Mac.now() - d.released_at, 2)
     let mb = std.text.fmt_f64_fixed(Mac.rss() / 1048576.0, 1)
@@ -206,6 +223,7 @@ priv fn Daemon.handle(mut d: Daemon, event: Event) -> bool needs { Mac, Host, Fr
                 d.at = (x, y)
                 d.released_at = Mac.now()
                 Mac.schedule(d.options.grab_delay, Timer.Grab { turn }.id())
+                d.look()
             }
         }
         .Timer { timer } => match timer {
@@ -228,12 +246,11 @@ pub fn start(move config: Config, move extensions: Vec<Extension>, move options:
     let look = theme(config.theme)
     let dark = config.theme != "light"
     let d = Daemon {
-        config, options, session: Session {}, shown: Shown { text: "", buttons: [] }, extensions, jobs: []
+        config, options, session: Session {}, shown: Shown { text: "", buttons: [] }, drawn: [], extensions, jobs: []
         watching: false, asked: false, released_at: 0.0, at: (0.0, 0.0)
     }
     Mac.init()
     Mac.listen()
-    Mac.status_item()
     Mac.panel_new(HEIGHT / 2.0, 0.0, 0.0, 0.0, 0.0)
     Mac.panel_glass(HEIGHT / 2.0, dark)
     Mac.panel_label(look.label.r, look.label.g, look.label.b, look.label.a)
@@ -242,6 +259,7 @@ pub fn start(move config: Config, move extensions: Vec<Extension>, move options:
         d.simulate(text)
         d.trace("startup to popup: ${std.text.fmt_f64_fixed(Mac.now() - from, 2)} ms")
     }
+    Mac.status_item()
     if d.options.press.is_some() { Mac.schedule(PRESS_DELAY, Timer.Press.id()) }
     if d.options.exit_after > 0.0 { Mac.schedule(d.options.exit_after, Timer.Exit.id()) }
     let raw: Vec<f64> = [0.0, 0.0, 0.0, 0.0]
