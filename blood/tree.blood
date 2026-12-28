@@ -325,13 +325,9 @@ priv struct Plist { text: str, at: u64 }
 /// An Apple property list in XML.
 pub fn parse_plist(source: str) -> Node fails { Unreadable } {
     let p = Plist { text: source.clone(), at: 0 }
-    while true {
-        let tag = p.tag()?
-        if tag != "plist" { continue }
-        let first = p.tag()?
-        return p.value(first, 0)?
-    }
-    fail p.bad()
+    while p.tag()? != "plist" {}
+    let first = p.tag()?
+    p.value(first, 0)?
 }
 
 priv fn Plist.bad(p: Plist) -> Unreadable {
@@ -349,7 +345,7 @@ priv fn Plist.until(mut p: Plist, mark: str) -> str fails { Unreadable } {
 
 /// The next tag's name, such as `dict`, `/dict` or `true/`.
 priv fn Plist.tag(mut p: Plist) -> str fails { Unreadable } {
-    while true {
+    loop {
         let _ = p.until("<")?
         if p.text[p.at..p.text.len()].starts_with("!--") { let _ = p.until("-->")?; continue }
         let inside = p.until(">")?
@@ -358,7 +354,6 @@ priv fn Plist.tag(mut p: Plist) -> str fails { Unreadable } {
         for i in 0..inside.len() { if is_blank(inside.byte(i)) { end = i; break } }
         return if inside.ends_with("/") && !inside[0..end].ends_with("/") { "${inside[0..end]}/" } else { inside[0..end].clone() }
     }
-    fail p.bad()
 }
 
 priv fn Plist.words(mut p: Plist, close: str) -> str fails { Unreadable } {
@@ -377,15 +372,12 @@ priv fn Plist.words(mut p: Plist, close: str) -> str fails { Unreadable } {
         if next == raw.len() { break }
         let end = raw.find_from(";", next) ?? fail p.bad()
         let name = raw[next + 1..end]
-        match name {
-            "amp" => out.push_str("&"), "lt" => out.push_str("<"), "gt" => out.push_str(">")
-            "quot" => out.push_str("\""), "apos" => out.push_str("'")
-            _ => {
-                let code: Option<u32> = if name.starts_with("#x") { hex_of(name, 2, name.len() - 2) }
-                    else if name.starts_with("#") { .Some(std.num.min(std.num.parse_u64(name[1..name.len()]) ?? 0x110000, 0x110000).to_u32()) }
-                    else { .None }
-                if out.push_scalar(code ?? fail p.bad()) == 0 { fail p.bad() }
-            }
+        if name.starts_with("#") {
+            let code: Option<u32> = if name.starts_with("#x") { hex_of(name, 2, name.len() - 2) }
+                else { .Some(std.num.min(std.num.parse_u64(name[1..name.len()]) ?? 0x110000, 0x110000).to_u32()) }
+            if out.push_scalar(code ?? fail p.bad()) == 0 { fail p.bad() }
+        } else {
+            out.push_str(match name { "amp" => "&", "lt" => "<", "gt" => ">", "quot" => "\"", "apos" => "'", _ => fail p.bad() })
         }
         i = end + 1
     }
@@ -401,26 +393,22 @@ priv fn Plist.value(mut p: Plist, tag: str, depth: u64) -> Node fails { Unreadab
         "true/" => .Text { s: "true" }
         "false/" => .Text { s: "false" }
         "string" | "integer" | "real" | "date" | "data" => .Text { s: p.words("</$tag>")? }
-        "array" => {
+        "array" | "dict" => {
             let items: Vec<Node> = []
-            while true {
-                let next = p.tag()?
-                if next == "/array" { break }
-                items.push(p.value(next, depth + 1)?)
-            }
-            .List { items }
-        }
-        "dict" => {
             let rows: Vec<(str, Node)> = []
-            while true {
+            let close = "/$tag"
+            loop {
                 let next = p.tag()?
-                if next == "/dict" { break }
-                if next != "key" { fail p.bad() }
-                let key = p.words("</key>")?
-                let kind = p.tag()?
-                rows.push((key, p.value(kind, depth + 1)?))
+                if next == close { break }
+                if tag == "array" { items.push(p.value(next, depth + 1)?) }
+                else {
+                    if next != "key" { fail p.bad() }
+                    let key = p.words("</key>")?
+                    let kind = p.tag()?
+                    rows.push((key, p.value(kind, depth + 1)?))
+                }
             }
-            .Table { rows }
+            if tag == "array" { .List { items } } else { .Table { rows } }
         }
         _ => fail p.bad()
     }
