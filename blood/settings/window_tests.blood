@@ -1,0 +1,308 @@
+namespace settings
+
+const EVERY: str = """
+name: Every control
+url: https://example.com/?q=***
+options:
+  - identifier: h
+    type: heading
+    label: Search
+  - identifier: site
+    type: string
+    label: Site
+    default value: abc
+  - identifier: note
+    type: string
+    multiline: true
+    label: Note
+    default value: one
+  - identifier: clean
+    type: boolean
+    label: Clean
+  - identifier: lang
+    type: multiple
+    label: Language
+    values: [en, de]
+    value labels: [English, German]
+  - identifier: region
+    type: multiple
+    label: Region
+    values: [us, eu]
+    allow none: true
+    allow other: true
+  - identifier: key
+    type: secret
+    label: API key
+"""
+
+const CARD: str = "root/scroll/page/content/every"
+const OPTIONS: str = "root/scroll/page/content/every/options"
+const ROWS: str = "root/menu/place/panel/menu/rows"
+
+priv fn one(file: str, yaml: str) -> popzlip.Extension {
+    let e = popzlip.Extension.from_node(popzlip.parse_yaml(yaml) ?? popzlip.Node.Table { rows: [] }, file, "")
+    e.file = file.clone()
+    move e
+}
+
+priv fn loaded() -> Loaded {
+    Loaded { extensions: [one("every", EVERY)], readable: true, folder: "/x/extensions", theme: "dark" }
+}
+
+priv fn open(move m: Model) -> hero.scene.Harness<Model, Msg> {
+    let h = hero.scene.Harness.open<Model, Msg>(move m, 560.0, 1600.0, false)
+    h.redraw()
+    assert h.settle(240)
+    move h
+}
+
+priv fn click(mut h: hero.scene.Harness<Model, Msg>, path: str) {
+    assert h.click(path)
+    assert h.settle(240)
+}
+
+priv fn press(mut h: hero.scene.Harness<Model, Msg>, key: ui.KeyIn) {
+    h.key(key)
+    assert h.settle(240)
+}
+
+priv fn type_text(mut h: hero.scene.Harness<Model, Msg>, text: str) {
+    h.input(.Commit { text: text.clone(), composed: false })
+    assert h.settle(240)
+}
+
+priv fn done(mut h: hero.scene.Harness<Model, Msg>) -> Vec<str> {
+    let out: Vec<str> = []
+    for t in std.mem.take(mut h.model.todo) {
+        out.push(match t {
+            .SetTheme { name } => "theme $name"
+            .SetOn { file, on } => "on $file $on"
+            .SetOption { file, id, value } => if value is .Some(text) { "$file $id=$text" } else { "$file $id default" }
+            .Reload => "reload"
+            .OpenAccess => "access"
+        })
+    }
+    move out
+}
+
+priv fn trigger(i: u64) -> str { "$OPTIONS/#$i/select/picker/field/control/action" }
+
+priv fn pick(mut h: hero.scene.Harness<Model, Msg>, field: u64, row: u64) {
+    click(mut h, trigger(field))
+    click(mut h, "$ROWS/#$row")
+}
+
+test "theme tabs and the extension switch change the model and ask to save" {
+    let h = open(Model.new(loaded(), .Listening))
+    click(mut h, "root/scroll/page/content/theme/tabs/items/#1")
+    click(mut h, "root/scroll/page/content/theme/tabs/items/#1")
+    assert h.model.loaded.theme == "light"
+    assert done(mut h) == ["theme light"]
+    click(mut h, "$CARD/header/on/switch/action")
+    assert !h.model.loaded.extensions[0].on
+    assert h.model.share() == 0.0
+    assert done(mut h) == ["on every false"]
+}
+
+test "an option back at its default is saved as none" {
+    let h = open(Model.new(loaded(), .Listening))
+    click(mut h, "$OPTIONS/#3/switch/on/switch/action")
+    assert done(mut h) == ["every clean=0"]
+    click(mut h, "$OPTIONS/#3/switch/on/switch/action")
+    assert done(mut h) == ["every clean default"]
+    click(mut h, "$OPTIONS/#1/input/edit")
+    type_text(mut h, "d")
+    assert done(mut h) == ["every site=abcd"]
+    press(mut h, .Backspace)
+    assert done(mut h) == ["every site default"]
+    click(mut h, "$OPTIONS/#2/area")
+    type_text(mut h, "!")
+    assert done(mut h) == ["every note=one!"]
+    press(mut h, .Backspace)
+    assert done(mut h) == ["every note default"]
+}
+
+test "a choice is saved, and Other shows and hides a value of one's own" {
+    let h = open(Model.new(loaded(), .Listening))
+    pick(mut h, 4, 1)
+    assert done(mut h) == ["every lang=de"]
+    assert h.model.menu.is_none()
+    pick(mut h, 4, 0)
+    assert done(mut h) == ["every lang default"]
+    assert h.find("$OPTIONS/#5/own").is_none()
+    pick(mut h, 5, 3)
+    assert done(mut h).is_empty()
+    click(mut h, "$OPTIONS/#5/own/edit")
+    type_text(mut h, "x")
+    assert done(mut h) == ["every region=usx"]
+    pick(mut h, 5, 0)
+    assert done(mut h) == ["every region="]
+    assert h.find("$OPTIONS/#5/own").is_none()
+}
+
+test "a saved value outside the choices opens with Other active" {
+    let l = loaded()
+    for f in mut l.extensions[0].fields { if f.id == "region" { f.value = "mars" } }
+    let h = open(Model.new(move l, .Listening))
+    assert h.find("$OPTIONS/#5/own").is_some()
+    assert h.speak(trigger(5)).contains("Other")
+}
+
+test "each alert shows only when it applies" {
+    let h = open(Model.new(loaded(), .Waiting))
+    assert h.find("root/scroll/page/content/problem").is_none()
+    assert h.find("root/scroll/page/content/unreadable").is_none()
+    assert h.find("root/scroll/page/content/listening").is_none()
+    click(mut h, "root/scroll/page/content/access/open/action")
+    assert done(mut h) == ["access"]
+    h.model.access = .Stopped
+    h.model.problem = "Popzlip could not save this."
+    h.redraw()
+    assert h.find("root/scroll/page/content/access").is_none()
+    assert h.find("root/scroll/page/content/stopped").is_some()
+    assert h.find("root/scroll/page/content/problem").is_some()
+    h.model.access = .Listening
+    h.redraw()
+    assert h.find("root/scroll/page/content/stopped").is_none()
+    assert h.find("root/scroll/page/content/listening").is_some()
+}
+
+test "an extension that cannot run has no switch, one that partly runs has one" {
+    let no = one("no", "name: No\njavascript: x\n")
+    let partly = one("partly", "name: Partly\nactions:\n  - title: Run it\n    javascript: x\n  - title: Open it\n    url: https://example.com/***\n")
+    let h = open(Model.new(Loaded { extensions: [move no, move partly], readable: true, folder: "/x", theme: "dark" }, .Listening))
+    assert h.find("root/scroll/page/content/no/header/on").is_none()
+    assert h.speak("root/scroll/page/content/no/#0/why").contains("Cannot run: it needs JavaScript")
+    assert h.find("root/scroll/page/content/partly/header/on").is_some()
+    assert h.speak("root/scroll/page/content/partly/#0/why").contains("Run it cannot run: it needs JavaScript")
+    assert h.model.share() == 1.0
+}
+
+test "no extensions shows the folder" {
+    let h = open(Model.new(Loaded { extensions: [], readable: true, folder: "/x/extensions", theme: "dark" }, .Listening))
+    assert h.find("root/scroll/page/content/empty").is_some()
+    assert h.speak("root/scroll/page/content/empty/description").contains("/x/extensions")
+}
+
+test "an unreadable file turns every switch and option off and disabled" {
+    let l = loaded()
+    l.readable = false
+    let h = open(Model.new(move l, .Listening))
+    assert h.find("root/scroll/page/content/unreadable").is_some()
+    for path in ["$CARD/header/on/switch/action", "$OPTIONS/#1/input/edit", "$OPTIONS/#2/area", "$OPTIONS/#3/switch/on/switch/action", trigger(4), trigger(5)] {
+        assert ((h.flags(path) ?? 0) & ui.DISABLED) != 0
+    }
+    click(mut h, "$OPTIONS/#3/switch/on/switch/action")
+    click(mut h, "$OPTIONS/#2/area")
+    type_text(mut h, "!")
+    click(mut h, trigger(4))
+    assert h.model.menu.is_none()
+    assert done(mut h).is_empty()
+    assert h.model.share() == 0.0
+}
+
+test "a reload with the same data keeps the open menu, the cursor and the scroll" {
+    let h = hero.scene.Harness.open<Model, Msg>(Model.new(loaded(), .Listening), 560.0, 400.0, false)
+    h.redraw()
+    h.input(.Wheel { x: 200.0, y: 200.0, dy: 300.0, dx: 0.0, phase: .None, momentum_phase: .None, precise: true })
+    assert h.settle(240)
+    click(mut h, "$OPTIONS/#2/area")
+    press(mut h, .Home)
+    h.model.reload(loaded())
+    type_text(mut h, ">")
+    assert done(mut h) == ["every note=>one"]
+    click(mut h, trigger(4))
+    let before = h.find("$ROWS/#1")
+    assert before.is_some()
+    let l = loaded()
+    for f in mut l.extensions[0].fields { if f.id == "note" { f.value = ">one" } }
+    h.model.reload(move l)
+    h.redraw()
+    assert h.settle(240)
+    assert h.find("$ROWS/#1") == before
+}
+
+test "a reload with new data replaces the text and closes a menu that is gone" {
+    let h = open(Model.new(loaded(), .Listening))
+    click(mut h, trigger(4))
+    let l = loaded()
+    l.extensions = []
+    h.model.reload(move l)
+    assert h.model.menu.is_none()
+    let l = loaded()
+    for f in mut l.extensions[0].fields { if f.id == "note" { f.value = "two" } }
+    h.model.reload(move l)
+    h.redraw()
+    click(mut h, "$OPTIONS/#2/area")
+    press(mut h, .End)
+    type_text(mut h, "!")
+    assert done(mut h) == ["every note=two!"]
+}
+
+test "focus asks for a reload, a tick does not" {
+    let m = Model.new(loaded(), .Listening)
+    let cmds = ui.Cmds.new<Msg>()
+    m.on(.Tick, mut cmds)
+    m.on(.Focus { on: false }, mut cmds)
+    assert m.todo.is_empty()
+    m.on(.Focus { on: true }, mut cmds)
+    assert m.todo.len() == 1
+}
+
+test "the keyboard reaches every control and opens a select" {
+    let h = open(Model.new(loaded(), .Waiting))
+    let wanted = ["root/scroll/page/content/access/open/action", "root/scroll/page/content/theme/tabs/items/#0", "$CARD/header/on/switch/action", "$OPTIONS/#1/input/edit", "$OPTIONS/#2/area", "$OPTIONS/#3/switch/on/switch/action", trigger(4), trigger(5)]
+    let reached: Set<str> = Set.new()
+    for _ in 0..20 {
+        press(mut h, .Tab)
+        for path in wanted { if h.scene.focused() == hero.scene.id(path) { let _ = reached.insert(path.clone()) } }
+    }
+    for path in wanted {
+        assert reached.contains(path)
+    }
+    for _ in 0..20 {
+        if h.scene.focused() == hero.scene.id(trigger(4)) { break }
+        press(mut h, .Tab)
+    }
+    press(mut h, .Enter)
+    assert h.model.menu.is_some()
+    assert h.scene.focused() == hero.scene.id("$ROWS/#0")
+    press(mut h, .Down)
+    press(mut h, .Enter)
+    assert done(mut h) == ["every lang=de"]
+    assert h.model.menu.is_none()
+    assert h.scene.focused() == hero.scene.id(trigger(4))
+    press(mut h, .Enter)
+    press(mut h, .Escape)
+    assert h.model.menu.is_none()
+    assert done(mut h).is_empty()
+}
+
+test "the menu opens at the trigger after the page scrolls under a still pointer" {
+    let h = hero.scene.Harness.open<Model, Msg>(Model.new(loaded(), .Listening), 560.0, 400.0, false)
+    h.redraw()
+    h.input(.Wheel { x: 200.0, y: 200.0, dy: 300.0, dx: 0.0, phase: .None, momentum_phase: .None, precise: true })
+    assert h.settle(240)
+    let .Some(box) = h.find(trigger(4)) else { assert false
+        return }
+    let x = box.x + 100.0
+    let y = box.y + box.h * 0.5
+    h.input(.Move { x, y })
+    assert h.settle(240)
+    h.input(.Wheel { x, y, dy: 10.0, dx: 0.0, phase: .None, momentum_phase: .None, precise: true })
+    assert h.settle(240)
+    h.input(.Down { x, y })
+    h.input(.Up { x, y })
+    assert h.settle(240)
+    assert h.find("root/menu/field/control/action") == h.find(trigger(4))
+}
+
+test "VoiceOver can open a select and pick from it" {
+    let h = open(Model.new(loaded(), .Listening))
+    h.input(.Activate { id: hero.scene.id(trigger(4)) })
+    assert h.settle(240)
+    h.input(.Activate { id: hero.scene.id("$OPTIONS/#4/select/picker/place/panel/menu/rows/#1") })
+    assert h.settle(240)
+    assert done(mut h) == ["every lang=de"]
+    assert h.model.menu.is_none()
+}

@@ -14,6 +14,7 @@ pub enum Msg {
     Own { file: str, id: str, value: str }
     Area { file: str, id: str, change: ui.FieldChange }
     Anchor { file: str, id: str, rect: ui.Rect }
+    Press { file: str, id: str, trigger: ui.Id, rect: ui.Rect }
     Pick { file: str, id: str, event: hero.PickerEvent }
 }
 
@@ -210,7 +211,14 @@ impl ui.App<Msg> for Model {
                 m.areas.insert(move key, move area)
             }
             .Anchor { file, id, rect } => m.anchor = .Some(("$file/$id", rect))
-            .Pick { file, id, event } => m.pick(file, id, event.clone(), mut cmds)
+            .Press { file, id, trigger, rect } => {
+                m.anchor = .Some(("$file/$id", rect))
+                m.pick(file, id, .Open { trigger, first: ui.Id.none() }, mut cmds)
+            }
+            .Pick { file, id, event } => {
+                if event is .Open { first, .. } && first.is_none() { m.anchor = .None }
+                m.pick(file, id, event.clone(), mut cmds)
+            }
         }
     }
 }
@@ -299,10 +307,23 @@ priv fn option(m: Model, mut v: ui.View<Msg>, t: hero.theme.Theme, file: str, f:
         .Pick => {
             words(mut v, "label", f.label, t)
             let width = hero.available_width(mut v)
-            let shown = m.picker(file, f)
             let last = m.anchor.clone()
-            v.col("select", ui.Box {}) { mut v =>
-                hero.select(mut v, "picker", f.label, shown, t, hero.Picker { width, disabled: off }) { move event => .Pick { file: file.clone(), id: f.id.clone(), event: move event } }
+            v.stack("select", ui.Box {}) { mut v =>
+                let trigger = v.scope_id().child("picker").child("field").child("control").child("action")
+                let spec = hero.Picker { width, disabled: off }
+                if m.menu is .Some(menu) && menu.file == file && menu.id == f.id && !(m.anchor is .Some((at, _)) && at == key) {
+                    hero.select(mut v, "picker", f.label, menu.state, t, spec) { move event => .Pick { file: file.clone(), id: f.id.clone(), event: move event } }
+                } else {
+                    hero.select(mut v, "picker", f.label, m.picker(file, f), t, spec) { move event => .Pick { file: file.clone(), id: f.id.clone(), event: move event } }
+                }
+                if !off {
+                    v.rect("press", ui.Box { h: .Fill })
+                    v.decorative()
+                    v.on_input { move e =>
+                        if e.kind is .Down { .. } { return .Send(.Press { file: file.clone(), id: f.id.clone(), trigger, rect: e.rect }) }
+                        .Pass
+                    }
+                }
             }
             v.on_input { move e =>
                 if e.kind is .Move { .. } | .Focus && last != .Some((key.clone(), e.rect)) { return .Send(.Anchor { file: file.clone(), id: f.id.clone(), rect: e.rect }) }
