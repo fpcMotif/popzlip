@@ -4,7 +4,10 @@ namespace popzlip
 pub struct Preference { pub on: bool = true, pub options: Map<str, str> = Map.new() }
 
 pub fn load_preferences(path: str) -> Map<str, Preference> needs { std.sys.Fs } fails { Unusable } {
-    let .Some(text) = read_settings(path)? else { return Map.new() }
+    let .Some(text) = read_settings(path)? else {
+        if std.sys.Fs.exists(path) ?? true { fail .Unreadable }
+        return Map.new()
+    }
     std.json.decode<Map<str, Preference>>(text) ?? fail .Unparseable
 }
 
@@ -13,7 +16,7 @@ pub fn change_preference(path: str, file: str, change: |mut Preference| -> ()) n
     let one = all.lookup(file) ?? Preference {}
     change(mut one)
     if one == (Preference {}) { let _ = all.shift_remove(file) } else { all.insert(file.clone(), one) }
-    replace_file(path, std.json.encode_pretty(all))?
+    replace_file(std.sys.Fs.resolve(path)?, std.json.encode_pretty(all))?
 }
 
 pub fn Extension.prefer(mut e: Extension, p: Preference) {

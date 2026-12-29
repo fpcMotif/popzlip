@@ -46,6 +46,21 @@ test "a changed option reaches links and scripts" {
     assert e.value("option_Greeting", said("t")) == .Some("yo")
     assert e.on && !asks(Preference { on: false }).on
 }
+test "a link stays a link, and a link to nothing is not an empty list" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.with_prefix("popzlip")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = dir.join("extensions.json")?
+        let real = dir.join("dotfiles/extensions.json")?
+        std.os.symlink(real, path)?
+        let nothing: Option<Map<str, Preference>> = try load_preferences(path)
+        assert nothing.is_none()
+        std.sys.Fs.make_dir_all(dir.join("dotfiles")?)?
+        std.sys.write_text(real, "{}")?
+        change_preference(path, "a.yaml") { mut p => p.on = false }?
+        assert std.sys.Fs.read_link(path)? == real && !load_preferences(real)?.get("a.yaml")?.on
+    }
+}
 test "changes survive, defaults are not written down, and a broken file is never written over" {
     provide { std.sys.MemFs } {
         let path = "/c/popzlip/extensions.json"
