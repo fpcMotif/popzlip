@@ -42,7 +42,7 @@ priv fn drop(at: ui.Rect, glass: bool, level: f32) -> ui.PaintRect {
 pub fn bar<Msg>(mut v: ui.View<Msg>, theme: str, metal: bool, share: f32) {
     let t = look(theme)
     if theme != "blood" {
-        v.col("bar", ui.Box { h: .Fixed(BAR), align: .Center, pad: ui.Insets { top: 4.0 } }) { mut v =>
+        v.col("bar", ui.Box { h: .Fixed(BAR), align: .Center, pad: ui.Insets { top: 8.0 } }) { mut v =>
             hero.text(mut v, "name", "Popzlip Settings", t, hero.Text { face: ui.FACE_SEMIBOLD, muted: true })
             v.describe_heading()
         }
