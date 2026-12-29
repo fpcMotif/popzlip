@@ -8,6 +8,8 @@ pub enum Todo {
     SetOption { file: str, id: str, value: Option<str> }
     Reload
     OpenAccess
+    Copy { text: str }
+    Paste { file: str, id: str }
 }
 
 pub enum Msg {
@@ -19,6 +21,8 @@ pub enum Msg {
     Edit { file: str, id: str, value: str }
     Own { file: str, id: str, value: str }
     Area { file: str, id: str, change: ui.FieldChange }
+    Copy { file: str, id: str, cut: bool }
+    Paste { file: str, id: str }
     Pick { file: str, id: str, event: hero.PickerEvent }
     Step { back: bool }
     Reach { id: ui.Id }
@@ -90,6 +94,20 @@ priv fn Model.set(mut m: Model, file: str, id: str, value: str) {
             m.todo.push(.SetOption { file: file.clone(), id: id.clone(), value: if value == f.usual { .None } else { .Some(value.clone()) } })
         }
     }
+}
+
+priv fn Model.write(mut m: Model, file: str, id: str, change: ui.FieldChange) {
+    let key = "$file/$id"
+    if !m.loaded.readable { return }
+    let .Some(area) = m.areas.remove(key) else { return }
+    let _ = area.apply(change)
+    m.set(file, id, area.value().to_owned())
+    m.areas.insert(move key, move area)
+}
+
+pub fn Model.put(mut m: Model, file: str, id: str, operation: ui.FieldOperation, move text: str) {
+    let .Some(area) = m.areas.get_view("$file/$id") else { return }
+    m.write(file, id, ui.FieldChange { operation, text: move text, selection: area.range(), basis: .Some(area.revision()), time_ns: 0 })
 }
 
 priv fn runs(e: popzlip.Extension) -> bool {
@@ -280,14 +298,15 @@ impl ui.App<Msg> for Model {
                 let _ = m.own.insert("$file/$id")
                 m.set(file, id, value)
             }
-            .Area { file, id, change } => {
-                let key = "$file/$id"
-                if !m.loaded.readable { return }
-                let .Some(area) = m.areas.remove(key) else { return }
-                let _ = area.apply(change)
-                m.set(file, id, area.value().to_owned())
-                m.areas.insert(move key, move area)
+            .Area { file, id, change } => m.write(file, id, change)
+            .Copy { file, id, cut } => {
+                let .Some(area) = m.areas.get_view("$file/$id") else { return }
+                let text = area.value()[area.range().start()..area.range().end()].clone()
+                if text.is_empty() { return }
+                m.todo.push(.Copy { text: move text })
+                if cut { m.put(file, id, .Cut, "") }
             }
+            .Paste { file, id } => m.todo.push(.Paste { file: file.clone(), id: id.clone() })
             .Pick { file, id, event } => m.pick(file, id, event.clone(), mut cmds)
             .Step { back } => {
                 m.here = m.beside(back)
@@ -381,6 +400,13 @@ priv fn option(m: Model, mut v: ui.View<Msg>, t: hero.theme.Theme, file: str, f:
             words(mut v, "label", f.label, t)
             if m.areas.get_view(key) is .Some(area) {
                 hero.text_area(mut v, "area", f.label, area, 88.0, t, hero.Input { disabled: off }) { move change => .Area { file: file.clone(), id: f.id.clone(), change: move change } }
+                let i = v.decl.len() - 1
+                v.decl.h[i] = .Hug
+                v.decl.min_h[i] = 88.0
+                let cmd = ui.Mods { cmd: true }
+                v.on_key(.Char('c'), cmd, .Copy { file: file.clone(), id: f.id.clone(), cut: false })
+                v.on_key(.Char('x'), cmd, .Copy { file: file.clone(), id: f.id.clone(), cut: true })
+                v.on_key(.Char('v'), cmd, .Paste { file: file.clone(), id: f.id.clone() })
             }
         }
         .Pick => {

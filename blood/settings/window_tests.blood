@@ -71,6 +71,11 @@ priv fn press(mut h: hero.scene.Harness<Model, Msg>, key: ui.KeyIn) {
     rest(mut h)
 }
 
+priv fn chord(mut h: hero.scene.Harness<Model, Msg>, key: u32) {
+    h.input(.Key { key: .Char(key), mods: ui.Mods { cmd: true } })
+    rest(mut h)
+}
+
 priv fn wheel(mut h: hero.scene.Harness<Model, Msg>, dy: f32) {
     h.input(.Wheel { x: 200.0, y: 200.0, dy, dx: 0.0, phase: .None, momentum_phase: .None, precise: true })
     assert h.settle(240)
@@ -90,6 +95,8 @@ priv fn done(mut h: hero.scene.Harness<Model, Msg>) -> Vec<str> {
             .SetOption { file, id, value } => if value is .Some(text) { "$file $id=$text" } else { "$file $id default" }
             .Reload => "reload"
             .OpenAccess => "access"
+            .Copy { text } => "copy $text"
+            .Paste { file, id } => "paste $file $id"
         })
     }
     move out
@@ -165,6 +172,28 @@ test "a value outside the choices is shown where no value of one's own is allowe
     for f in mut l.extensions[0].fields { if f.id == "lang" { f.value = "mars" } }
     let h = open(Model.new(move l, .Listening))
     assert h.speak(trigger(4)).contains("mars")
+}
+
+test "the box for several lines grows with its text and uses the clipboard" {
+    let l = loaded()
+    let text = std.text.join(["line $i" for i in 0..12], "\n")
+    for f in mut l.extensions[0].fields { if f.id == "note" { f.value = text.clone() } }
+    let h = open(Model.new(move l, .Listening))
+    let at = h.find("$OPTIONS/#2/area") ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+    assert at.h > 200.0
+    click(mut h, "$OPTIONS/#2/area")
+    chord(mut h, 'c')
+    assert done(mut h).is_empty()
+    chord(mut h, 'a')
+    chord(mut h, 'c')
+    assert done(mut h) == ["copy $text"]
+    chord(mut h, 'x')
+    assert done(mut h) == ["copy $text", "every note="]
+    chord(mut h, 'v')
+    assert done(mut h) == ["paste every note"]
+    h.model.put("every", "note", .Paste, "a\nb")
+    type_text(mut h, "c")
+    assert done(mut h) == ["every note=a\nb", "every note=a\nbc"]
 }
 
 test "each alert shows only when it applies" {
