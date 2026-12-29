@@ -25,6 +25,14 @@ pub fn theme(name: str) -> Theme {
             tint: CLEAR
         }
     }
+    if name == "blood" {
+        return Theme {
+            dark: true
+            label: Color { r: 0.957, g: 0.918, b: 0.894, a: 1.0 }
+            line: Color { r: 0.847, g: 0.082, b: 0.176, a: 0.6 }
+            tint: Color { r: 0.29, g: 0.016, b: 0.063, a: 0.72 }
+        }
+    }
     Theme {
         dark: true
         label: Color { r: 1.0, g: 1.0, b: 1.0, a: 0.95 }

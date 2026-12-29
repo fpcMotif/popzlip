@@ -22,6 +22,7 @@ key 53
 simulate
 key 53
 save extensions.json {
+save config.json {"theme":"blood"}
 changed
 simulate
 key 53

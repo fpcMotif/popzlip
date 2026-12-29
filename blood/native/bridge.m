@@ -178,10 +178,7 @@ void pzb_panel_glass(double radius) {
 
 void pzb_panel_look(bool dark, double r, double g, double b, double a) {
     g_panel.appearance = [NSAppearance appearanceNamed:dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
-    NSColor *tint = a > 0 ? [NSColor colorWithSRGBRed:r green:g blue:b alpha:a] : nil;
-    NSView *back = g_panel.contentView;
-    if ([back respondsToSelector:NSSelectorFromString(@"setTintColor:")]) [back setValue:tint forKey:@"tintColor"];
-    else g_panel_content.layer.backgroundColor = (tint ?: NSColor.clearColor).CGColor;
+    g_panel_content.layer.backgroundColor = [NSColor colorWithSRGBRed:r green:g blue:b alpha:a].CGColor;
 }
 
 static void task_ended(int32_t id, int status) {

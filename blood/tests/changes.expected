@@ -54,7 +54,7 @@ mac: show
 mac: hide
 [popzlip] settings changed
 popzlip cannot read build/changes/popzlip/extensions.json, so no extension is on.
-mac: look light tint 0 0 0 0
+mac: look dark tint 0.29 0.016 0.063 0.72
 mac: frame 744 520.5 241 30
 mac: button 0 + x=3 w=30
 mac: button 1 Notes x=34 w=62
@@ -63,7 +63,7 @@ mac: button 3 Claude x=168 w=70
 mac: show
 mac: hide
 [popzlip] settings changed
-mac: look light tint 0 0 0 0
+mac: look dark tint 0.29 0.016 0.063 0.72
 mac: frame 550.5 520.5 628 30
 mac: button 0 + x=3 w=30
 mac: button 1 Notes x=34 w=62
