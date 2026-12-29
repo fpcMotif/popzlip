@@ -7,7 +7,8 @@ priv fn read() -> Loaded needs { std.sys.Env, std.sys.Fs } {
     let picked: Option<Vec<popzlip.Extension>> = try popzlip.chosen()
     let config: Option<popzlip.Config> = try popzlip.load(popzlip.config_path())
     let readable = picked.is_some()
-    Loaded { extensions: picked ?? popzlip.installed(folder), readable, folder, theme: (config ?? popzlip.Config {}).theme }
+    let themable = config.is_some()
+    Loaded { extensions: picked ?? popzlip.installed(folder), readable, themable, folder, theme: (config ?? popzlip.Config {}).theme }
 }
 
 priv fn save(t: Todo) needs { std.sys.Env, std.sys.Fs } fails { popzlip.Unusable, std.sys.IoError } {

@@ -157,11 +157,21 @@ test "a saved value outside the choices opens with Other active" {
     assert h.find("$OPTIONS/#5/own").is_some()
     assert h.speak(trigger(5)).contains("Other")
     assert h.speak("$OPTIONS/#5/picker").contains("Region")
+    assert h.speak("$OPTIONS/#5/own/edit").contains("Your own value for Region")
+}
+
+test "a value outside the choices is shown where no value of one's own is allowed" {
+    let l = loaded()
+    for f in mut l.extensions[0].fields { if f.id == "lang" { f.value = "mars" } }
+    let h = open(Model.new(move l, .Listening))
+    assert h.speak(trigger(4)).contains("mars")
 }
 
 test "each alert shows only when it applies" {
     let h = open(Model.new(loaded(), .Waiting))
-    assert h.find("root/window/list/scroll/content/problem").is_none()
+    let note = "root/problem/messages/note"
+    assert h.find(note).is_none()
+    assert h.find("root/window/list/scroll/content/config").is_none()
     assert h.find("root/window/list/scroll/content/unreadable").is_none()
     assert h.find("root/window/list/scroll/content/listening").is_none()
     click(mut h, "root/window/list/scroll/content/access/open/action")
@@ -169,9 +179,12 @@ test "each alert shows only when it applies" {
     h.model.access = .Stopped
     h.model.problem = "Popzlip could not save this."
     h.redraw()
+    rest(mut h)
     assert h.find("root/window/list/scroll/content/access").is_none()
     assert h.find("root/window/list/scroll/content/stopped").is_some()
-    assert h.find("root/window/list/scroll/content/problem").is_some()
+    assert h.find(note).is_some()
+    click(mut h, "$note/close/action")
+    assert h.find(note).is_none()
     h.model.access = .Listening
     h.redraw()
     assert h.find("root/window/list/scroll/content/stopped").is_none()
@@ -202,6 +215,7 @@ test "an unreadable file turns every switch and option off and disabled" {
     assert h.find("root/window/list/scroll/content/unreadable").is_some()
     for path in ["$CARD/header/on/switch/action", "$OPTIONS/#1/input/edit", "$OPTIONS/#2/area", "$OPTIONS/#3/switch/on/switch/action", trigger(4), trigger(5)] {
         assert ((h.flags(path) ?? 0) & ui.DISABLED) != 0
+        assert ((h.flags(path) ?? 0) & ui.CHECKED) == 0
     }
     click(mut h, "$OPTIONS/#3/switch/on/switch/action")
     click(mut h, "$OPTIONS/#2/area")
@@ -210,6 +224,28 @@ test "an unreadable file turns every switch and option off and disabled" {
     assert h.model.menu.is_none()
     assert done(mut h).is_empty()
     assert h.model.share() == 0.0
+}
+
+test "a config.json that cannot be read turns the theme tabs off" {
+    let l = loaded()
+    l.themable = false
+    let h = open(Model.new(move l, .Listening))
+    assert h.find("root/window/list/scroll/content/config").is_some()
+    click(mut h, "root/window/list/scroll/content/theme/tabs/items/#1")
+    assert h.model.loaded.theme == "dark"
+    assert done(mut h).is_empty()
+}
+
+test "a page scrolled down goes to its top when extensions.json cannot be read any more" {
+    let h = open(Model.new(loaded(), .Listening), 400.0)
+    wheel(mut h, 300.0)
+    let l = loaded()
+    l.readable = false
+    h.model.reload(move l)
+    h.redraw()
+    rest(mut h)
+    let at = h.find("root/window/list/scroll/content/unreadable") ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+    assert at.y == BAR + FADE
 }
 
 test "a reload with the same data keeps the open menu, the cursor and the scroll" {

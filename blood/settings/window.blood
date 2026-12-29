@@ -1,6 +1,6 @@
 namespace settings
 
-pub struct Loaded { pub extensions: Vec<popzlip.Extension>, pub readable: bool, pub folder: str, pub theme: str }
+pub struct Loaded { pub extensions: Vec<popzlip.Extension>, pub readable: bool, pub themable: bool = true, pub folder: str, pub theme: str }
 
 pub enum Todo {
     SetTheme { name: str }
@@ -12,6 +12,7 @@ pub enum Todo {
 
 pub enum Msg {
     Focus { on: bool }
+    Seen
     OpenAccess
     Theme { nav: hero.Navigation }
     Switch { file: str, on: bool }
@@ -35,6 +36,7 @@ pub struct Model {
     pub at: Option<ui.Rect> = .None
     pub opening: Option<Msg> = .None
     pub quiet: ui.Id = ui.Id.none()
+    pub top: bool = false
     pub step: bool = false
     pub here: ui.Id = ui.Id.none()
     pub stops: Vec<ui.Id> = []
@@ -52,6 +54,7 @@ pub fn Model.new(move loaded: Loaded, access: popzlip.Access) -> Model {
 
 pub fn Model.reload(mut m: Model, move loaded: Loaded) {
     let was = [e.fields.clone() for e in m.loaded.extensions]
+    m.top = m.loaded.readable && !loaded.readable || m.loaded.themable && !loaded.themable
     m.loaded = loaded
     m.problem = ""
     if !m.loaded.readable || was != [e.fields.clone() for e in m.loaded.extensions] { m.menu = .None; m.at = .None; m.opening = .None; m.quiet = ui.Id.none() }
@@ -124,6 +127,10 @@ priv fn Model.chosen(m: Model, file: str, f: popzlip.Field) -> Option<u64> {
     if m.owns(file, f) { return .Some(all.len()) }
     for i in 0..all.len() { if all[i].0 == f.value { return .Some(i) } }
     .None
+}
+
+priv fn Model.hint(m: Model, file: str, f: popzlip.Field) -> str {
+    if f.value.is_empty() || m.chosen(file, f).is_some() { f.label.clone() } else { f.value.clone() }
 }
 
 priv fn Model.picker(m: Model, file: str, f: popzlip.Field) -> hero.PickerState {
@@ -204,6 +211,10 @@ pub fn Model.follow(mut m: Model, mut w: ui.Scene<Msg>) -> bool {
         return true
     }
     m.stops = stops(w)
+    if std.mem.take(mut m.top) {
+        w.input(mut m, .Wheel { x: 4.0, y: h * 0.5, dy: -1.0e6, precise: true })
+        return true
+    }
     if !std.mem.take(mut m.step) {
         if !w.focused().is_none() { m.here = w.focused() }
         return false
@@ -230,7 +241,7 @@ impl ui.App<Msg> for Model {
                             hero.heading(mut v, "title", "Theme", t, .H6)
                             let items = [hero.Item { key: "dark", label: "Dark" }, hero.Item { key: "light", label: "Light" }, hero.Item { key: "blood", label: "Blood" }]
                             let active: u64 = match m.loaded.theme { "light" => 1, "blood" => 2, _ => 0 }
-                            hero.tabs(mut v, "tabs", items, active, t, hero.Tabs {}) { nav => .Theme { nav } }
+                            hero.tabs(mut v, "tabs", items, active, t, hero.Tabs { disabled: !m.loaded.themable }) { nav => .Theme { nav } }
                         }
                         hero.heading(mut v, "extensions", "Extensions", t, .H6)
                         if m.loaded.extensions.is_empty() {
@@ -242,15 +253,18 @@ impl ui.App<Msg> for Model {
                     }
                 }
             }
+            let notes: Vec<hero.Toast> = if m.problem.is_empty() { [] } else { [hero.Toast { key: "note", title: "Not saved", detail: m.problem.clone(), color: .Danger }] }
+            hero.toast_region(mut v, "problem", notes, t) { _key => .Seen }
             if m.menu is .Some(menu) && m.at is .Some(at) && m.field(menu.file, menu.id) is .Some(f) {
                 let file = menu.file.clone()
-                hero.select(mut v, "menu", f.label, menu.state, t, hero.Picker { anchor: .Some(at), width: at.w }) { move event => .Pick { file: file.clone(), id: f.id.clone(), event: move event } }
+                hero.select(mut v, "menu", m.hint(file, f), menu.state, t, hero.Picker { anchor: .Some(at), width: at.w }) { move event => .Pick { file: file.clone(), id: f.id.clone(), event: move event } }
             }
         }
     }
     fn on(mut m: Self, msg: Msg, mut cmds: ui.Cmds<Msg>) {
         match msg {
             .Focus { on } => if on { m.todo.push(.Reload) }
+            .Seen => m.problem = ""
             .OpenAccess => m.todo.push(.OpenAccess)
             .Theme { nav } => {
                 let name = THEMES.split(" ")[nav.focus(mut cmds)].clone()
@@ -286,10 +300,13 @@ impl ui.App<Msg> for Model {
 }
 
 priv fn alerts(m: Model, mut v: ui.View<Msg>, t: hero.theme.Theme) {
-    if !m.problem.is_empty() { hero.alert(mut v, "problem", t, hero.Alert { title: "Not saved", description: m.problem.clone(), color: .Danger }, .None) }
     if !m.loaded.readable {
         let spec = hero.Alert { title: "Popzlip cannot read extensions.json", description: "No extension is on until the file is fixed or deleted. Popzlip never writes over it.", color: .Danger }
         hero.alert(mut v, "unreadable", t, spec, .None)
+    }
+    if !m.loaded.themable {
+        let spec = hero.Alert { title: "Popzlip cannot read config.json", description: "The theme cannot be changed until the file is fixed or deleted. Popzlip never writes over it.", color: .Danger }
+        hero.alert(mut v, "config", t, spec, .None)
     }
     match m.access {
         .Waiting => {
@@ -350,7 +367,7 @@ priv fn option(m: Model, mut v: ui.View<Msg>, t: hero.theme.Theme, file: str, f:
         .Switch => {
             v.row("switch", ui.Box { gap: 12.0, align: .Center }) { mut v =>
                 v.col("label", ui.Box {}) { mut v => words(mut v, "text", f.label, t) }
-                let on = f.value == "1"
+                let on = f.value == "1" && !off
                 v.row("on", ui.Box { w: .Fixed(40.0) }) { mut v =>
                     hero.switch(mut v, "switch", f.label, on, t, hero.Choice { compact: true, disabled: off }, .Edit { file: file.clone(), id: f.id.clone(), value: if on { "0" } else { "1" } })
                 }
@@ -369,10 +386,10 @@ priv fn option(m: Model, mut v: ui.View<Msg>, t: hero.theme.Theme, file: str, f:
         .Pick => {
             words(mut v, "label", f.label, t)
             let width = hero.available_width(mut v)
-            hero.select(mut v, "picker", f.label, m.picker(file, f), t, hero.Picker { width, disabled: off }) { move event => .Pick { file: file.clone(), id: f.id.clone(), event: move event } }
+            hero.select(mut v, "picker", m.hint(file, f), m.picker(file, f), t, hero.Picker { width, disabled: off }) { move event => .Pick { file: file.clone(), id: f.id.clone(), event: move event } }
             v.describe(0, f.label)
             if m.owns(file, f) {
-                hero.input(mut v, "own", "Your own value", f.value, t, hero.Input { disabled: off }) { move value => .Own { file: file.clone(), id: f.id.clone(), value: move value } }
+                hero.input(mut v, "own", "Your own value for ${f.label}", f.value, t, hero.Input { disabled: off }) { move value => .Own { file: file.clone(), id: f.id.clone(), value: move value } }
             }
         }
         .Secret => {

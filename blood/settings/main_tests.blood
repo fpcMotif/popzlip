@@ -33,7 +33,7 @@ test "a file that cannot be read is shown as it is and never written over" {
         std.sys.write_text(popzlip.preferences_path(), "{")?
         std.sys.write_text(popzlip.config_path(), "{")?
         let now = read()
-        assert !now.readable && now.extensions.len() == 1 && now.theme == "dark"
+        assert !now.readable && !now.themable && now.extensions.len() == 1 && now.theme == "dark"
         for t in marked(false, .Some("yo")) { assert !saved(t) }
         assert !saved(.SetTheme { name: "light" })
         assert std.sys.Fs.read_text(popzlip.preferences_path())? == "{" && std.sys.Fs.read_text(popzlip.config_path())? == "{"
