@@ -35,8 +35,8 @@ options:
     label: API key
 """
 
-const CARD: str = "root/scroll/page/content/every"
-const OPTIONS: str = "root/scroll/page/content/every/options"
+const CARD: str = "root/window/list/scroll/content/every"
+const OPTIONS: str = "root/window/list/scroll/content/every/options"
 const ROWS: str = "root/menu/place/panel/menu/rows"
 
 priv fn one(file: str, yaml: str) -> popzlip.Extension {
@@ -100,8 +100,8 @@ priv fn pick(mut h: hero.scene.Harness<Model, Msg>, field: u64, row: u64) {
 
 test "theme tabs and the extension switch change the model and ask to save" {
     let h = open(Model.new(loaded(), .Listening))
-    click(mut h, "root/scroll/page/content/theme/tabs/items/#1")
-    click(mut h, "root/scroll/page/content/theme/tabs/items/#1")
+    click(mut h, "root/window/list/scroll/content/theme/tabs/items/#1")
+    click(mut h, "root/window/list/scroll/content/theme/tabs/items/#1")
     assert h.model.loaded.theme == "light"
     assert done(mut h) == ["theme light"]
     click(mut h, "$CARD/header/on/switch/action")
@@ -157,45 +157,45 @@ test "a saved value outside the choices opens with Other active" {
 
 test "each alert shows only when it applies" {
     let h = open(Model.new(loaded(), .Waiting))
-    assert h.find("root/scroll/page/content/problem").is_none()
-    assert h.find("root/scroll/page/content/unreadable").is_none()
-    assert h.find("root/scroll/page/content/listening").is_none()
-    click(mut h, "root/scroll/page/content/access/open/action")
+    assert h.find("root/window/list/scroll/content/problem").is_none()
+    assert h.find("root/window/list/scroll/content/unreadable").is_none()
+    assert h.find("root/window/list/scroll/content/listening").is_none()
+    click(mut h, "root/window/list/scroll/content/access/open/action")
     assert done(mut h) == ["access"]
     h.model.access = .Stopped
     h.model.problem = "Popzlip could not save this."
     h.redraw()
-    assert h.find("root/scroll/page/content/access").is_none()
-    assert h.find("root/scroll/page/content/stopped").is_some()
-    assert h.find("root/scroll/page/content/problem").is_some()
+    assert h.find("root/window/list/scroll/content/access").is_none()
+    assert h.find("root/window/list/scroll/content/stopped").is_some()
+    assert h.find("root/window/list/scroll/content/problem").is_some()
     h.model.access = .Listening
     h.redraw()
-    assert h.find("root/scroll/page/content/stopped").is_none()
-    assert h.find("root/scroll/page/content/listening").is_some()
+    assert h.find("root/window/list/scroll/content/stopped").is_none()
+    assert h.find("root/window/list/scroll/content/listening").is_some()
 }
 
 test "an extension that cannot run has no switch, one that partly runs has one" {
     let no = one("no", "name: No\njavascript: x\n")
     let partly = one("partly", "name: Partly\nactions:\n  - title: Run it\n    javascript: x\n  - title: Open it\n    url: https://example.com/***\n")
     let h = open(Model.new(Loaded { extensions: [move no, move partly], readable: true, folder: "/x", theme: "dark" }, .Listening))
-    assert h.find("root/scroll/page/content/no/header/on").is_none()
-    assert h.speak("root/scroll/page/content/no/#0/why").contains("Cannot run: it needs JavaScript")
-    assert h.find("root/scroll/page/content/partly/header/on").is_some()
-    assert h.speak("root/scroll/page/content/partly/#0/why").contains("Run it cannot run: it needs JavaScript")
+    assert h.find("root/window/list/scroll/content/no/header/on").is_none()
+    assert h.speak("root/window/list/scroll/content/no/#0/why").contains("Cannot run: it needs JavaScript")
+    assert h.find("root/window/list/scroll/content/partly/header/on").is_some()
+    assert h.speak("root/window/list/scroll/content/partly/#0/why").contains("Run it cannot run: it needs JavaScript")
     assert h.model.share() == 1.0
 }
 
 test "no extensions shows the folder" {
     let h = open(Model.new(Loaded { extensions: [], readable: true, folder: "/x/extensions", theme: "dark" }, .Listening))
-    assert h.find("root/scroll/page/content/empty").is_some()
-    assert h.speak("root/scroll/page/content/empty/description").contains("/x/extensions")
+    assert h.find("root/window/list/scroll/content/empty").is_some()
+    assert h.speak("root/window/list/scroll/content/empty/description").contains("/x/extensions")
 }
 
 test "an unreadable file turns every switch and option off and disabled" {
     let l = loaded()
     l.readable = false
     let h = open(Model.new(move l, .Listening))
-    assert h.find("root/scroll/page/content/unreadable").is_some()
+    assert h.find("root/window/list/scroll/content/unreadable").is_some()
     for path in ["$CARD/header/on/switch/action", "$OPTIONS/#1/input/edit", "$OPTIONS/#2/area", "$OPTIONS/#3/switch/on/switch/action", trigger(4), trigger(5)] {
         assert ((h.flags(path) ?? 0) & ui.DISABLED) != 0
     }
@@ -257,8 +257,8 @@ test "focus asks for a reload, a tick does not" {
 
 test "Tab steps through every control on screen and the keyboard opens a select" {
     let h = open(Model.new(loaded(), .Waiting))
-    let tabs = "root/scroll/page/content/theme/tabs/items"
-    let wanted = ["root/scroll/page/content/access/open/action", "$tabs/#0", "$tabs/#1", "$tabs/#2", "$CARD/header/on/switch/action", "$OPTIONS/#1/input/edit", "$OPTIONS/#2/area", "$OPTIONS/#3/switch/on/switch/action", trigger(4), trigger(5)]
+    let tabs = "root/window/list/scroll/content/theme/tabs/items"
+    let wanted = ["root/window/list/scroll/content/access/open/action", "$tabs/#0", "$tabs/#1", "$tabs/#2", "$CARD/header/on/switch/action", "$OPTIONS/#1/input/edit", "$OPTIONS/#2/area", "$OPTIONS/#3/switch/on/switch/action", trigger(4), trigger(5)]
     for path in wanted {
         press(mut h, .Tab)
         assert h.scene.focused() == hero.scene.id(path)
@@ -281,21 +281,35 @@ test "Tab steps through every control on screen and the keyboard opens a select"
     assert done(mut h).is_empty()
 }
 
-test "Tab reaches every control of a page that is longer than the window, and shows each one" {
+test "Tab reaches every control of a page that is longer than the window, there and back, and shows each one" {
     let l = loaded()
-    for i in 0..6 { l.extensions.push(one("no$i", "name: No\njavascript: x\n")) }
-    l.extensions.push(one("last", "name: Last\nurl: https://example.com/***\n"))
+    let secrets = ["  - identifier: s$i\n    type: secret\n    label: Secret $i\n" for i in 0..6]
+    l.extensions.push(one("far", "name: Far\nurl: https://example.com/***\noptions:\n${std.text.join(secrets, "")}  - identifier: end\n    type: boolean\n    label: End\n"))
     let h = open(Model.new(move l, .Listening), 360.0)
-    let seen: Vec<ui.Id> = []
-    for _ in 0..12 {
-        press(mut h, .Tab)
-        seen.push(h.scene.focused())
-        let .Some(at) = h.scene.rect_of(h.scene.focused()) else { assert false
-            return }
-        assert at.y >= 0.0 && at.y + at.h <= 360.0
+    let far = "root/window/list/scroll/content/far"
+    let tabs = "root/window/list/scroll/content/theme/tabs/items"
+    let stops = ["$tabs/#0", "$tabs/#1", "$tabs/#2", "$CARD/header/on/switch/action", "$OPTIONS/#1/input/edit", "$OPTIONS/#2/area", "$OPTIONS/#3/switch/on/switch/action", trigger(4), trigger(5), "$far/header/on/switch/action", "$far/options/#6/switch/on/switch/action"]
+    let n = stops.len()
+    for i in 0..=2 * n {
+        let back = i > n
+        h.input(.Key { key: .Tab, mods: ui.Mods { shift: back } })
+        rest(mut h)
+        let id = hero.scene.id(stops[if back { 2 * n - i } else { i % n }])
+        assert h.scene.focused() == id
+        assert h.scene.focus_visible()
+        let at = h.scene.rect_of(id) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+        assert at.y >= BAR && at.y + at.h <= 360.0
     }
-    for path in ["$CARD/header/on/switch/action", "$OPTIONS/#1/input/edit", "$OPTIONS/#2/area", "$OPTIONS/#3/switch/on/switch/action", trigger(4), trigger(5), "root/scroll/page/content/last/header/on/switch/action"] {
-        assert seen.contains(hero.scene.id(path))
+}
+
+test "the page stays in the middle and gets no wider than it reads well" {
+    let sizes: Vec<(f32, f32)> = [(440.0, 20.0), (560.0, 20.0), (900.0, 190.0)]
+    for (wide, side) in sizes {
+        let h = hero.scene.Harness.open<Model, Msg>(Model.new(loaded(), .Listening), wide, 640.0, false)
+        h.redraw()
+        assert h.settle(240)
+        let at = h.find(CARD) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+        assert at.x == side && at.w == wide - 2.0 * side
     }
 }
 

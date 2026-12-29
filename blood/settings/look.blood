@@ -2,6 +2,7 @@ namespace settings
 
 const DROP: u32 = 1
 const SERIF: u8 = ui.FACE_USER
+const BAR: f32 = 44.0
 
 pub extern service Skin {
     @target(os: "macos") fn register(host: u64, slot: u32, source: [u8], entry: [u8]) -> u32 = "blood_mac_register_material"
@@ -37,19 +38,26 @@ priv fn drop(at: ui.Rect, glass: bool, level: f32) -> ui.PaintRect {
     ui.PaintRect { at, material: DROP, fill: ui.Color { r: level, g: 0.0, b: if glass { 1.0 } else { 0.0 }, a: 1.0 } }
 }
 
-pub fn header<Msg>(mut v: ui.View<Msg>, theme: str, metal: bool, share: f32) {
-    if theme != "blood" { return }
-    v.row("header", ui.Box { align: .Center }) { mut v =>
+pub fn bar<Msg>(mut v: ui.View<Msg>, theme: str, metal: bool, share: f32) {
+    let t = look(theme)
+    if theme != "blood" {
+        v.col("bar", ui.Box { h: .Fixed(BAR), align: .Center, pad: ui.Insets { top: 4.0 } }) { mut v =>
+            hero.text(mut v, "name", "Popzlip Settings", t, hero.Text { face: ui.FACE_SEMIBOLD, muted: true })
+            v.describe_heading()
+        }
+        return
+    }
+    v.row("bar", ui.Box { h: .Fixed(BAR), align: .Center, pad: ui.Insets { left: 80.0, right: 20.0 } }) { mut v =>
         if metal {
             v.stack("logo", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0) }) { mut v => let _ = v.paint_rect(drop(ui.Rect.new(-3.0, 0.0, 30.0, 32.0), false, 0.0)) }
             v.decorative()
         }
-        v.text("name", "Popzlip", v.style(ui.Style { color: .Some(hero.ink(look(theme).foreground)), font: ui.Font.sized(32.0, SERIF) }))
+        v.text("name", "Popzlip", v.style(ui.Style { color: .Some(hero.ink(t.foreground)), font: ui.Font.sized(30.0, SERIF) }))
         v.describe_heading()
         if metal {
             v.space()
-            v.stack("level", ui.Box { w: .Fixed(55.0), h: .Fixed(73.0) }) { mut v =>
-                let _ = v.paint_rect(drop(ui.Rect.new(0.0, 0.0, 64.0, 73.0), true, v.spring("level", share, motion.REFLOW)))
+            v.stack("level", ui.Box { w: .Fixed(31.0), h: .Fixed(41.0) }) { mut v =>
+                let _ = v.paint_rect(drop(ui.Rect.new(0.0, 0.0, 36.0, 41.0), true, v.spring("level", share, motion.REFLOW)))
             }
             v.decorative()
         }

@@ -14,6 +14,8 @@ pub enum Msg {
     Own { file: str, id: str, value: str }
     Area { file: str, id: str, change: ui.FieldChange }
     Pick { file: str, id: str, event: hero.PickerEvent }
+    Step { back: bool }
+    Reach { id: ui.Id }
 }
 
 pub struct Menu { pub file: str, pub id: str, pub state: hero.PickerState }
@@ -27,7 +29,7 @@ pub struct Model {
     pub menu: Option<Menu> = .None
     pub at: Option<ui.Rect> = .None
     pub opening: Option<Msg> = .None
-    pub focus: ui.Id = ui.Id.none()
+    pub step: Option<bool> = .None
     pub areas: Map<str, hero.TextAreaState> = Map.new()
     pub own: Set<str> = Set.new()
 }
@@ -149,6 +151,21 @@ priv fn Model.pick(mut m: Model, file: str, id: str, move event: hero.PickerEven
     }
 }
 
+priv fn beside(w: ui.Scene<Msg>, back: bool) -> ui.Id {
+    let stops: Vec<ui.Id> = []
+    let here: Option<u64> = .None
+    for id in w.slab.v.decl.id {
+        let .Some(r) = w.authority.right(id.bits) else { continue }
+        if !r.enabled || !(r.target.action == ui.engine.Action.Press.to_u32() || r.target.action == ui.engine.Action.Field.to_u32()) { continue }
+        if id == w.focused() { here = .Some(stops.len()) }
+        stops.push(id)
+    }
+    let n = stops.len()
+    if n == 0 { return ui.Id.none() }
+    let .Some(i) = here else { return stops[if back { n - 1 } else { 0 }] }
+    stops[(i + if back { n - 1 } else { 1 }) % n]
+}
+
 pub fn Model.follow(mut m: Model, mut w: ui.Scene<Msg>) -> bool {
     let opening = std.mem.take(mut m.opening)
     if opening is .Some(msg) && msg is .Pick { event, .. } && event is .Open { trigger, .. } {
@@ -162,25 +179,26 @@ pub fn Model.follow(mut m: Model, mut w: ui.Scene<Msg>) -> bool {
         m.at = at
         return true
     }
-    if w.focused() == m.focus { return false }
-    m.focus = w.focused()
-    let .Some(r) = w.rect_of(m.focus) else { return false }
-    if w.eph.pointer_focus { return false }
-    let view = w.vp()
-    w.input(mut m, .Wheel { x: view.w * 0.5, y: view.h * 0.5, dy: r.y + (r.h - view.h) * 0.5, precise: true })
+    let step = std.mem.take(mut m.step)
+    let .Some(back) = step else { return false }
+    let id = beside(w, back)
+    let .Some(r) = w.rect_of(id) else { return false }
+    let h = w.vp().h
+    w.input(mut m, .Wheel { x: 4.0, y: h * 0.5, dy: r.y + (r.h - h - BAR) * 0.5, precise: true })
+    ui.dispatch(mut w, mut m, .Reach { id })
     true
 }
 
 impl ui.App<Msg> for Model {
     fn draw(m: Self, mut v: ui.View<Msg>) {
         let t = look(m.loaded.theme)
-        let height = v.height()
-        let width = std.f32.min(520.0, v.width() - 40.0)
+        let side = std.f32.max(20.0, v.width() * 0.5 - 260.0)
         v.stack("root", ui.Box { h: .Fill }) { mut v =>
-            v.scroll("scroll", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(hero.ink(t.background)) }) }) { mut v =>
-                v.col("page", ui.Box { min_h: height, align: .Center, pad: ui.Insets.all(20.0) }) { mut v =>
-                    v.col("content", ui.Box { w: .Fixed(width), gap: 16.0 }) { mut v =>
-                        header(mut v, m.loaded.theme, m.metal, m.share())
+            if m.menu.is_none() { for back in [false, true] { v.key(.Tab, ui.Mods { shift: back }, .Step { back }) } }
+            v.col("window", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(hero.ink(t.background)) }) }) { mut v =>
+                bar(mut v, m.loaded.theme, m.metal, m.share())
+                hero.scroll_shadow_on(mut v, "list", ui.Size { w: v.width(), h: v.height() - BAR }, 12.0, t.background, .Top) { mut v =>
+                    v.col("content", ui.Box { pad: ui.Insets { left: side, right: side, top: 12.0, bottom: 20.0 }, gap: 16.0 }) { mut v =>
                         alerts(m, mut v, t)
                         v.col("theme", ui.Box { gap: 8.0 }) { mut v =>
                             hero.heading(mut v, "title", "Theme", t, .H6)
@@ -232,6 +250,8 @@ impl ui.App<Msg> for Model {
                 m.areas.insert(move key, move area)
             }
             .Pick { file, id, event } => m.pick(file, id, event.clone(), mut cmds)
+            .Step { back } => m.step = .Some(back)
+            .Reach { id } => cmds.focus(id)
         }
     }
 }
