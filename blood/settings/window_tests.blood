@@ -302,6 +302,13 @@ test "Tab reaches every control of a page that is longer than the window, there 
     }
 }
 
+test "the message about a change that was not saved goes when the files are read again" {
+    let m = Model.new(loaded(), .Listening)
+    m.problem = "Popzlip could not save this."
+    m.reload(loaded())
+    assert m.problem.is_empty()
+}
+
 test "the page stays in the middle and gets no wider than it reads well" {
     let sizes: Vec<(f32, f32)> = [(440.0, 20.0), (560.0, 20.0), (900.0, 190.0)]
     for (wide, side) in sizes {

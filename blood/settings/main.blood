@@ -39,6 +39,12 @@ priv fn Model.carry_out(mut m: Model, t: Todo) needs { popzlip.Mac, std.sys.Env,
     }
 }
 
+priv fn Model.settle(mut m: Model) -> bool needs { popzlip.Mac, std.sys.Env, std.sys.Fs } {
+    let todo = std.mem.take(mut m.todo)
+    for t in todo { m.carry_out(t) }
+    !todo.is_empty()
+}
+
 priv fn window(m: Model, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
     sh.window_with(ui.app.MAIN, TITLE, ui.app.WindowSpec {
         kind: .Standard { initial_size: ui.app.Size.new(560.0, 640.0), min: .Some(ui.app.Size.new(440.0, 360.0)) }
@@ -62,7 +68,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs } {
                 m.metal = metal
                 r.invalidate(ui.app.MAIN)
             }
-            for t in std.mem.take(mut m.todo) { m.carry_out(t); r.invalidate(ui.app.MAIN) }
+            if m.settle() { r.invalidate(ui.app.MAIN) }
             let moved = false
             if r.find_slot(ui.app.MAIN) is .Some(ix) && r.take_slot(ix) is .Some(slot) {
                 moved = m.follow(mut slot.session.scene)
@@ -70,6 +76,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs } {
             }
             if moved { r.invalidate(ui.app.MAIN) }
         }
+        let _ = m.settle()
     }
     0
 }

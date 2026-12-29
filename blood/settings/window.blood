@@ -45,6 +45,7 @@ pub fn Model.new(move loaded: Loaded, access: popzlip.Access) -> Model {
 pub fn Model.reload(mut m: Model, move loaded: Loaded) {
     let was: Option<popzlip.Field> = if m.menu is .Some(menu) { m.field(menu.file, menu.id) } else { Option.None }
     m.loaded = loaded
+    m.problem = ""
     let now: Option<popzlip.Field> = if m.menu is .Some(menu) { m.field(menu.file, menu.id) } else { Option.None }
     let same = was is .Some(a) && now is .Some(b) && a.choices == b.choices && a.other == b.other && a.none == b.none
     if !same || !m.loaded.readable { m.menu = .None; m.at = .None }
