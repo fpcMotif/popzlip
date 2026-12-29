@@ -31,8 +31,6 @@ pub fn kinds(ids: Vec<str>) -> Vec<Kind> {
     out
 }
 
-pub fn is_url(text: str) -> bool { let gap: Option<bool> = .None; is_link(trimmed(text), mut gap) }
-
 pub fn is_email(text: str) -> bool { let gap: Option<bool> = .None; is_address(trimmed(text), mut gap) }
 
 priv fn spaced(t: str, mut gap: Option<bool>) -> bool {
