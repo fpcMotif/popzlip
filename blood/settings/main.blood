@@ -21,13 +21,14 @@ priv fn save(t: Todo) needs { std.sys.Env, std.sys.Fs } fails { popzlip.Unusable
         .SetOption { file, id, value } => popzlip.change_preference(popzlip.preferences_path(), file) { mut p =>
             if value is .Some(text) { p.options.insert(id.clone(), text.clone()) } else { let _ = p.options.shift_remove(id) }
         }?
-        .Reload | .OpenAccess => {}
+        .Reload | .OpenAccess | .CheckAccess => {}
     }
 }
 
 priv fn Model.carry_out(mut m: Model, t: Todo) needs { popzlip.Mac, std.sys.Env, std.sys.Fs } {
     match t {
         .OpenAccess => { let _ = popzlip.Mac.accessibility_settings() }
+        .CheckAccess => m.access = popzlip.Access.of(popzlip.Mac.reported())
         .Reload => { m.reload(read()); popzlip.Mac.tell_changed() }
         _ => {
             let saved: Option<()> = try save(t)
@@ -62,8 +63,12 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs } {
                 r.invalidate(ui.app.MAIN)
             }
             for t in std.mem.take(mut m.todo) { m.carry_out(t); r.invalidate(ui.app.MAIN) }
-            let access = popzlip.Access.of(popzlip.Mac.reported())
-            if access != m.access { m.access = access; r.invalidate(ui.app.MAIN) }
+            let moved = false
+            if r.find_slot(ui.app.MAIN) is .Some(ix) && r.take_slot(ix) is .Some(slot) {
+                moved = m.follow(mut slot.session.scene)
+                r.restore_slot(ix, move slot)
+            }
+            if moved { r.invalidate(ui.app.MAIN) }
         }
     }
     0

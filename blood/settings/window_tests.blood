@@ -49,21 +49,26 @@ priv fn loaded() -> Loaded {
     Loaded { extensions: [one("every", EVERY)], readable: true, folder: "/x/extensions", theme: "dark" }
 }
 
-priv fn open(move m: Model) -> hero.scene.Harness<Model, Msg> {
-    let h = hero.scene.Harness.open<Model, Msg>(move m, 560.0, 1600.0, false)
+priv fn open(move m: Model, height: f32 = 1600.0) -> hero.scene.Harness<Model, Msg> {
+    let h = hero.scene.Harness.open<Model, Msg>(move m, 560.0, height, false)
     h.redraw()
-    assert h.settle(240)
+    rest(mut h)
     move h
+}
+
+priv fn rest(mut h: hero.scene.Harness<Model, Msg>) {
+    assert h.settle(240)
+    for _ in 0..3 { if h.model.follow(mut h.scene) { h.redraw(); assert h.settle(240) } }
 }
 
 priv fn click(mut h: hero.scene.Harness<Model, Msg>, path: str) {
     assert h.click(path)
-    assert h.settle(240)
+    rest(mut h)
 }
 
 priv fn press(mut h: hero.scene.Harness<Model, Msg>, key: ui.KeyIn) {
     h.key(key)
-    assert h.settle(240)
+    rest(mut h)
 }
 
 priv fn type_text(mut h: hero.scene.Harness<Model, Msg>, text: str) {
@@ -80,12 +85,13 @@ priv fn done(mut h: hero.scene.Harness<Model, Msg>) -> Vec<str> {
             .SetOption { file, id, value } => if value is .Some(text) { "$file $id=$text" } else { "$file $id default" }
             .Reload => "reload"
             .OpenAccess => "access"
+            .CheckAccess => "check"
         })
     }
     move out
 }
 
-priv fn trigger(i: u64) -> str { "$OPTIONS/#$i/picker/action" }
+priv fn trigger(i: u64) -> str { "$OPTIONS/#$i/picker/field/control/action" }
 
 priv fn pick(mut h: hero.scene.Harness<Model, Msg>, field: u64, row: u64) {
     click(mut h, trigger(field))
@@ -146,7 +152,7 @@ test "a saved value outside the choices opens with Other active" {
     let h = open(Model.new(move l, .Listening))
     assert h.find("$OPTIONS/#5/own").is_some()
     assert h.speak(trigger(5)).contains("Other")
-    assert h.speak(trigger(5)).contains("Region")
+    assert h.speak("$OPTIONS/#5/picker").contains("Region")
 }
 
 test "each alert shows only when it applies" {
@@ -203,8 +209,7 @@ test "an unreadable file turns every switch and option off and disabled" {
 }
 
 test "a reload with the same data keeps the open menu, the cursor and the scroll" {
-    let h = hero.scene.Harness.open<Model, Msg>(Model.new(loaded(), .Listening), 560.0, 400.0, false)
-    h.redraw()
+    let h = open(Model.new(loaded(), .Listening), 400.0)
     h.input(.Wheel { x: 200.0, y: 200.0, dy: 300.0, dx: 0.0, phase: .None, momentum_phase: .None, precise: true })
     assert h.settle(240)
     click(mut h, "$OPTIONS/#2/area")
@@ -245,9 +250,9 @@ test "focus asks for a reload, a tick does not" {
     let cmds = ui.Cmds.new<Msg>()
     m.on(.Tick, mut cmds)
     m.on(.Focus { on: false }, mut cmds)
-    assert m.todo.is_empty()
+    assert m.todo.len() == 1 && m.todo[0] is .CheckAccess
     m.on(.Focus { on: true }, mut cmds)
-    assert m.todo.len() == 1
+    assert m.todo.len() == 2 && m.todo[1] is .Reload
 }
 
 test "Tab steps through every control on screen and the keyboard opens a select" {
@@ -276,9 +281,26 @@ test "Tab steps through every control on screen and the keyboard opens a select"
     assert done(mut h).is_empty()
 }
 
+test "Tab reaches every control of a page that is longer than the window, and shows each one" {
+    let l = loaded()
+    for i in 0..6 { l.extensions.push(one("no$i", "name: No\njavascript: x\n")) }
+    l.extensions.push(one("last", "name: Last\nurl: https://example.com/***\n"))
+    let h = open(Model.new(move l, .Listening), 360.0)
+    let seen: Vec<ui.Id> = []
+    for _ in 0..12 {
+        press(mut h, .Tab)
+        seen.push(h.scene.focused())
+        let .Some(at) = h.scene.rect_of(h.scene.focused()) else { assert false
+            return }
+        assert at.y >= 0.0 && at.y + at.h <= 360.0
+    }
+    for path in ["$CARD/header/on/switch/action", "$OPTIONS/#1/input/edit", "$OPTIONS/#2/area", "$OPTIONS/#3/switch/on/switch/action", trigger(4), trigger(5), "root/scroll/page/content/last/header/on/switch/action"] {
+        assert seen.contains(hero.scene.id(path))
+    }
+}
+
 test "the menu opens at the trigger after the page scrolls under a still pointer" {
-    let h = hero.scene.Harness.open<Model, Msg>(Model.new(loaded(), .Listening), 560.0, 400.0, false)
-    h.redraw()
+    let h = open(Model.new(loaded(), .Listening), 400.0)
     h.input(.Wheel { x: 200.0, y: 200.0, dy: 300.0, dx: 0.0, phase: .None, momentum_phase: .None, precise: true })
     assert h.settle(240)
     let .Some(box) = h.find(trigger(4)) else { assert false
@@ -291,14 +313,20 @@ test "the menu opens at the trigger after the page scrolls under a still pointer
     assert h.settle(240)
     h.input(.Down { x, y })
     h.input(.Up { x, y })
-    assert h.settle(240)
+    rest(mut h)
+    assert h.find("root/menu/field/control/action") == h.find(trigger(4))
+    h.model.problem = "Popzlip could not save this."
+    h.redraw()
+    rest(mut h)
+    assert h.find(trigger(4)) != .Some(box)
     assert h.find("root/menu/field/control/action") == h.find(trigger(4))
 }
 
 test "VoiceOver can open a select and pick from it" {
     let h = open(Model.new(loaded(), .Listening))
     h.input(.Activate { id: hero.scene.id(trigger(4)) })
-    assert h.settle(240)
+    rest(mut h)
+    assert h.find("root/menu/field/control/action") == h.find(trigger(4))
     h.input(.Activate { id: hero.scene.id("$ROWS/#1") })
     assert h.settle(240)
     assert done(mut h) == ["every lang=de"]
