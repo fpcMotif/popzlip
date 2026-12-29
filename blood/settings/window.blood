@@ -2,7 +2,13 @@ namespace settings
 
 pub struct Loaded { pub extensions: Vec<popzlip.Extension>, pub readable: bool, pub folder: str, pub theme: str }
 
-pub enum Todo { SetTheme { name: str }, SetOn { file: str, on: bool }, SetOption { file: str, id: str, value: Option<str> }, Reload, OpenAccess }
+pub enum Todo {
+    SetTheme { name: str }
+    SetOn { file: str, on: bool }
+    SetOption { file: str, id: str, value: Option<str> }
+    Reload
+    OpenAccess
+}
 
 pub enum Msg {
     Focus { on: bool }
@@ -28,7 +34,10 @@ pub struct Model {
     pub menu: Option<Menu> = .None
     pub at: Option<ui.Rect> = .None
     pub opening: Option<Msg> = .None
-    pub step: Option<bool> = .None
+    pub quiet: ui.Id = ui.Id.none()
+    pub step: bool = false
+    pub here: ui.Id = ui.Id.none()
+    pub stops: Vec<ui.Id> = []
     pub areas: Map<str, hero.TextAreaState> = Map.new()
     pub own: Set<str> = Set.new()
 }
@@ -42,12 +51,10 @@ pub fn Model.new(move loaded: Loaded, access: popzlip.Access) -> Model {
 }
 
 pub fn Model.reload(mut m: Model, move loaded: Loaded) {
-    let was: Option<popzlip.Field> = if m.menu is .Some(menu) { m.field(menu.file, menu.id) } else { Option.None }
+    let was = [e.fields.clone() for e in m.loaded.extensions]
     m.loaded = loaded
     m.problem = ""
-    let now: Option<popzlip.Field> = if m.menu is .Some(menu) { m.field(menu.file, menu.id) } else { Option.None }
-    let same = was is .Some(a) && now is .Some(b) && a.choices == b.choices && a.other == b.other && a.none == b.none
-    if !same || !m.loaded.readable { m.menu = .None; m.at = .None }
+    if !m.loaded.readable || was != [e.fields.clone() for e in m.loaded.extensions] { m.menu = .None; m.at = .None; m.opening = .None; m.quiet = ui.Id.none() }
     m.keep_areas()
 }
 
@@ -133,14 +140,21 @@ priv fn Model.pick(mut m: Model, file: str, id: str, move event: hero.PickerEven
     if event is .Open { trigger, first, .. } && m.menu.is_none() {
         if m.at.is_none() { m.opening = .Some(.Pick { file: file.clone(), id: id.clone(), event: move event }); return }
         let active = m.chosen(file, f) ?? 0
-        let rows = ui.Id.root().child("root").child("menu").child("place").child("panel").child("menu").child("rows")
+        let row = ui.Id.root().child("root").child("menu").child("place").child("panel").child("menu").child("rows").index(active)
+        m.quiet = if first.is_none() { row } else { ui.Id.none() }
         m.menu = .Some(Menu { file: file.clone(), id: id.clone(), state: m.picker(file, f) })
-        event = .Open { trigger, first: if first.is_none() { first } else { rows.index(active) }, offset: std.num.max(active, 4u64).to_f32() * 40.0 - 160.0, active: .Some(active) }
+        event = .Open { trigger, first: if first.is_none() { first } else { row }, offset: std.num.max(active, 4u64).to_f32() * 40.0 - 160.0, active: .Some(active) }
     }
     let menu = std.mem.take(mut m.menu)
     let .Some(open) = menu else { return }
+    let trigger = open.state.overlay.trigger
+    let asked = cmds.len()
     let picked = open.state.apply(event, mut cmds)
-    if open.state.overlay.open { m.menu = .Some(move open) } else { m.at = .None }
+    if open.state.overlay.open { m.menu = .Some(move open) } else {
+        m.at = .None
+        m.here = trigger
+        m.quiet = if cmds.len() == asked { trigger } else { ui.Id.none() }
+    }
     let .Some(i) = picked else { return }
     let all = choices(f)
     if i < all.len() {
@@ -151,20 +165,24 @@ priv fn Model.pick(mut m: Model, file: str, id: str, move event: hero.PickerEven
     }
 }
 
-priv fn beside(w: ui.Scene<Msg>, back: bool) -> ui.Id {
-    let stops: Vec<ui.Id> = []
-    let here: Option<u64> = .None
+priv fn stops(w: ui.Scene<Msg>) -> Vec<ui.Id> {
+    let out: Vec<ui.Id> = []
     for id in w.slab.v.decl.id {
         let .Some(r) = w.authority.right(id.bits) else { continue }
-        if !r.enabled || !(r.target.action == ui.engine.Action.Press.to_u32() || r.target.action == ui.engine.Action.Field.to_u32()) { continue }
-        if id == w.focused() { here = .Some(stops.len()) }
-        stops.push(id)
+        if r.enabled && (r.target.action == ui.engine.Action.Press.to_u32() || r.target.action == ui.engine.Action.Field.to_u32()) { out.push(id) }
     }
-    let n = stops.len()
-    if n == 0 { return ui.Id.none() }
-    let .Some(i) = here else { return stops[if back { n - 1 } else { 0 }] }
-    stops[(i + if back { n - 1 } else { 1 }) % n]
+    move out
 }
+
+priv fn Model.beside(m: Model, back: bool) -> ui.Id {
+    let n = m.stops.len()
+    if n == 0 { return ui.Id.none() }
+    let step = if back { n - 1 } else { 1 }
+    for i in 0..n { if m.stops[i] == m.here { return m.stops[(i + step) % n] } }
+    m.stops[if back { n - 1 } else { 0 }]
+}
+
+priv fn in_view(r: ui.Rect, h: f32) -> bool { r.y >= BAR + FADE && r.y + r.h <= h - FADE }
 
 pub fn Model.follow(mut m: Model, mut w: ui.Scene<Msg>) -> bool {
     let opening = std.mem.take(mut m.opening)
@@ -173,18 +191,26 @@ pub fn Model.follow(mut m: Model, mut w: ui.Scene<Msg>) -> bool {
         ui.dispatch(mut w, mut m, msg)
         return true
     }
+    let h = w.vp().h
+    if w.control(m.quiet).is_some() {
+        let id = std.mem.replace(mut m.quiet, ui.Id.none())
+        ui.dispatch(mut w, mut m, .Reach { id })
+        w.eph.pointer_focus = true
+    } else if m.menu.is_none() && !(w.rect_of(m.quiet) is .Some(r) && in_view(r, h)) { m.quiet = ui.Id.none() }
     if m.menu is .Some(menu) {
         let at = w.rect_of(menu.state.overlay.trigger)
         if at == m.at { return false }
         m.at = at
         return true
     }
-    let step = std.mem.take(mut m.step)
-    let .Some(back) = step else { return false }
-    let id = beside(w, back)
+    m.stops = stops(w)
+    if !std.mem.take(mut m.step) {
+        if !w.focused().is_none() { m.here = w.focused() }
+        return false
+    }
+    let id = m.here
     let .Some(r) = w.rect_of(id) else { return false }
-    let h = w.vp().h
-    w.input(mut m, .Wheel { x: 4.0, y: h * 0.5, dy: r.y + (r.h - h - BAR) * 0.5, precise: true })
+    if !in_view(r, h) { w.input(mut m, .Wheel { x: 4.0, y: h * 0.5, dy: r.y + (r.h - h - BAR) * 0.5, precise: true }) }
     ui.dispatch(mut w, mut m, .Reach { id })
     true
 }
@@ -197,7 +223,7 @@ impl ui.App<Msg> for Model {
             if m.menu.is_none() { for back in [false, true] { v.key(.Tab, ui.Mods { shift: back }, .Step { back }) } }
             v.col("window", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(hero.ink(t.background)) }) }) { mut v =>
                 bar(mut v, m.loaded.theme, m.metal, m.share())
-                hero.scroll_shadow_on(mut v, "list", ui.Size { w: v.width(), h: v.height() - BAR }, 12.0, t.background, .Top) { mut v =>
+                hero.scroll_shadow_on(mut v, "list", ui.Size { w: v.width(), h: v.height() - BAR }, FADE, t.background, .Top) { mut v =>
                     v.col("content", ui.Box { pad: ui.Insets { left: side, right: side, top: 12.0, bottom: 20.0 }, gap: 16.0 }) { mut v =>
                         alerts(m, mut v, t)
                         v.col("theme", ui.Box { gap: 8.0 }) { mut v =>
@@ -249,7 +275,11 @@ impl ui.App<Msg> for Model {
                 m.areas.insert(move key, move area)
             }
             .Pick { file, id, event } => m.pick(file, id, event.clone(), mut cmds)
-            .Step { back } => m.step = .Some(back)
+            .Step { back } => {
+                m.here = m.beside(back)
+                m.step = true
+                cmds.focus(m.here)
+            }
             .Reach { id } => cmds.focus(id)
         }
     }

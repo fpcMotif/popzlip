@@ -3,6 +3,7 @@ namespace settings
 const DROP: u32 = 1
 const SERIF: u8 = ui.FACE_USER
 const BAR: f32 = 44.0
+const FADE: f32 = 12.0
 
 pub extern service Skin {
     @target(os: "macos") fn register(host: u64, slot: u32, source: [u8], entry: [u8]) -> u32 = "blood_mac_register_material"
