@@ -76,6 +76,26 @@ int32_t pzb_reported(void) {
     return (int32_t)access;
 }
 
+static void pzb_start_settings(void (^done)(NSError *)) {
+    NSString *program = NSBundle.mainBundle.executablePath.stringByResolvingSymlinksInPath;
+    NSString *contents = program.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent;
+    NSWorkspaceOpenConfiguration *how = [NSWorkspaceOpenConfiguration configuration];
+    NSString *folder = NSProcessInfo.processInfo.environment[@"XDG_CONFIG_HOME"];
+    if (folder) how.environment = @{@"XDG_CONFIG_HOME" : folder};
+    [NSWorkspace.sharedWorkspace openApplicationAtURL:[NSURL fileURLWithPath:[contents stringByAppendingPathComponent:@"Helpers/PopzlipSettings.app"]]
+                                        configuration:how
+                                    completionHandler:^(NSRunningApplication *app, NSError *error) { (void)app; done(error); }];
+}
+
+bool pzb_open_settings(void) {
+    __block bool opened = false;
+    dispatch_semaphore_t ended = dispatch_semaphore_create(0);
+    @autoreleasepool {
+        pzb_start_settings(^(NSError *error) { opened = !error; dispatch_semaphore_signal(ended); });
+    }
+    return dispatch_semaphore_wait(ended, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC)) == 0 && opened;
+}
+
 void pzb_listen(void) {
     static int token = NOTIFY_TOKEN_INVALID;
     pz_set_timer_handler(pzb_on_timer, NULL);

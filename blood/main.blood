@@ -10,6 +10,7 @@ Usage:
   popzlip config get <key>         Print one setting
   popzlip config set <key> <value> Change and save one setting
   popzlip extensions               List the PopClip extensions and whether they can run
+  popzlip settings                 Open the settings window
   popzlip append <text>            Append <text> to the clipboard
   popzlip actions <text>           Print the actions for <text> as JSON
   popzlip bench-engine <n> <text>  Time the action engine over <n> runs
@@ -126,6 +127,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std
             "--mcp" => serve(load(config_path()) ?? Config {})?
             "config" => return config_command(rest)?
             "extensions" => list_extensions()?
+            "settings" => if !Mac.open_settings() { return complain("Could not open Popzlip Settings. Run the popzlip that is inside PopzlipBlood.app.") }
             "append" => {
                 let more = word(rest, 1)
                 Desk.set_clipboard(append_text(Desk.clipboard(), more))

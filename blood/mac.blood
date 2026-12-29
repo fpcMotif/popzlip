@@ -49,6 +49,7 @@ pub extern service Mac {
     fn report(access: i32) -> () = "pzb_report"
     fn reported() -> i32 = "pzb_reported"
     fn tell_changed() -> () = "pzb_tell_changed"
+    fn open_settings() -> bool = "pzb_open_settings"
 }
 
 @derive(Copy, Eq, Show) pub enum Access { Stopped, Waiting, Listening }

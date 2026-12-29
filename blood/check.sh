@@ -28,24 +28,35 @@ within() { perl -e 'alarm shift; exec @ARGV or die "cannot start $ARGV[0]\n"' "$
 "$blood" check --all-errors
 "$blood" test
 app="$PWD/build/PopzlipBlood.app"
-mkdir -p "$app/Contents/MacOS"
+window="$app/Contents/Helpers/PopzlipSettings.app"
+mkdir -p "$app/Contents/MacOS" "$window/Contents/MacOS" "$window/Contents/Resources"
 "$blood" build popzlip.main --release -o "$app/Contents/MacOS/popzlip"
-cat > "$app/Contents/Info.plist" <<P
+"$blood" build settings.main --release -o "$window/Contents/MacOS/settings"
+info() {
+    cat <<P
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleExecutable</key><string>popzlip</string>
-<key>CFBundleIdentifier</key><string>com.fpc.popzlip.blood</string>
-<key>CFBundleName</key><string>Popzlip Blood</string>
+<key>CFBundleExecutable</key><string>$1</string>
+<key>CFBundleIdentifier</key><string>$2</string>
+<key>CFBundleName</key><string>$3</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.3.0</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
-<key>NSAppleEventsUsageDescription</key><string>Popzlip Blood saves the text you select to Notes and Drafts.</string>
-</dict></plist>
+${4:-}</dict></plist>
 P
+}
+info popzlip com.fpc.popzlip.blood "Popzlip Blood" "<key>NSAppleEventsUsageDescription</key><string>Popzlip Blood saves the text you select to Notes and Drafts.</string>
+" > "$app/Contents/Info.plist"
+info settings com.fpc.popzlip.blood.settings "Popzlip Settings" > "$window/Contents/Info.plist"
+cp -R licenses "$window/Contents/Resources/"
+codesign --force --sign - --requirements '=designated => identifier "com.fpc.popzlip.blood.settings"' "$window"
 codesign --force --sign - --requirements '=designated => identifier "com.fpc.popzlip.blood"' "$app"
+codesign --verify --deep --strict "$app"
+diff -r licenses "$window/Contents/Resources/licenses"
 bin="$app/Contents/MacOS/popzlip"
+if otool -L "$bin" | grep -q Metal; then echo "The popup's program loads Metal, which only the settings window needs."; failed=1; fi
 
 echo "== the popup, on screen for a second"
 within 15 "$bin" --simulate "Hello from Blood" --trace --exit-after 1000
@@ -75,3 +86,4 @@ else
 fi
 [ -z "${failed:-}" ] || { echo "Something above did not pass."; exit 1; }
 echo "All checks passed. Try it: open $app"
+echo "Its settings window: $bin settings"
