@@ -21,14 +21,13 @@ priv fn save(t: Todo) needs { std.sys.Env, std.sys.Fs } fails { popzlip.Unusable
         .SetOption { file, id, value } => popzlip.change_preference(popzlip.preferences_path(), file) { mut p =>
             if value is .Some(text) { p.options.insert(id.clone(), text.clone()) } else { let _ = p.options.shift_remove(id) }
         }?
-        .Reload | .OpenAccess | .CheckAccess => {}
+        .Reload | .OpenAccess => {}
     }
 }
 
 priv fn Model.carry_out(mut m: Model, t: Todo) needs { popzlip.Mac, std.sys.Env, std.sys.Fs } {
     match t {
         .OpenAccess => { let _ = popzlip.Mac.accessibility_settings() }
-        .CheckAccess => m.access = popzlip.Access.of(popzlip.Mac.reported())
         .Reload => { m.reload(read()); popzlip.Mac.tell_changed() }
         _ => {
             let saved: Option<()> = try save(t)
@@ -39,10 +38,12 @@ priv fn Model.carry_out(mut m: Model, t: Todo) needs { popzlip.Mac, std.sys.Env,
     }
 }
 
-priv fn Model.settle(mut m: Model) -> bool needs { popzlip.Mac, std.sys.Env, std.sys.Fs } {
-    let todo = std.mem.take(mut m.todo)
-    for t in todo { m.carry_out(t) }
-    !todo.is_empty()
+priv fn Model.settle(mut m: Model, mut r: ui.app.Runner<ui.app.Main, Msg>) needs { popzlip.Mac, std.sys.Env, std.sys.Fs } {
+    while !m.todo.is_empty() {
+        let todo = std.mem.take(mut m.todo)
+        for t in todo { m.carry_out(t) }
+        r.invalidate(ui.app.MAIN)
+    }
 }
 
 priv fn window(m: Model, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
@@ -51,7 +52,6 @@ priv fn window(m: Model, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
         theme: if look(m.loaded.theme).is_dark() { .Dark } else { .Light }
     })
     sh.on_change { info => Msg.Focus { on: info.focused } }
-    sh.every("access", std.time.seconds(1), Msg.Tick)
 }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs } {
@@ -59,6 +59,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs } {
         let m = Model.new(read(), popzlip.Access.of(popzlip.Mac.reported()))
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
         defer r.close()
+        r.set_idle_wait_ms(1000)
         let dressed = false
         while r.next(mut m, window, { _id, s, mut v => ui.App.draw(s, mut v) }, { mut s, move msg, mut cmds => ui.App.on(mut s, msg, mut cmds) }) {
             if !dressed && r.is_open(ui.app.MAIN) {
@@ -68,7 +69,9 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs } {
                 m.metal = metal
                 r.invalidate(ui.app.MAIN)
             }
-            if m.settle() { r.invalidate(ui.app.MAIN) }
+            let access = popzlip.Access.of(popzlip.Mac.reported())
+            if access != m.access { m.access = access; r.invalidate(ui.app.MAIN) }
+            m.settle(mut r)
             let moved = false
             if r.find_slot(ui.app.MAIN) is .Some(ix) && r.take_slot(ix) is .Some(slot) {
                 moved = m.follow(mut slot.session.scene)
@@ -76,7 +79,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs } {
             }
             if moved { r.invalidate(ui.app.MAIN) }
         }
-        let _ = m.settle()
+        m.settle(mut r)
     }
     0
 }

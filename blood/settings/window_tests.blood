@@ -85,7 +85,6 @@ priv fn done(mut h: hero.scene.Harness<Model, Msg>) -> Vec<str> {
             .SetOption { file, id, value } => if value is .Some(text) { "$file $id=$text" } else { "$file $id default" }
             .Reload => "reload"
             .OpenAccess => "access"
-            .CheckAccess => "check"
         })
     }
     move out
@@ -245,14 +244,13 @@ test "a reload with new data replaces the text and closes a menu that is gone" {
     assert done(mut h) == ["every note=two!"]
 }
 
-test "focus asks for a reload, a tick does not" {
+test "only coming to the front asks for a reload" {
     let m = Model.new(loaded(), .Listening)
     let cmds = ui.Cmds.new<Msg>()
-    m.on(.Tick, mut cmds)
     m.on(.Focus { on: false }, mut cmds)
-    assert m.todo.len() == 1 && m.todo[0] is .CheckAccess
+    assert m.todo.is_empty()
     m.on(.Focus { on: true }, mut cmds)
-    assert m.todo.len() == 2 && m.todo[1] is .Reload
+    assert m.todo.len() == 1 && m.todo[0] is .Reload
 }
 
 test "Tab steps through every control on screen and the keyboard opens a select" {
