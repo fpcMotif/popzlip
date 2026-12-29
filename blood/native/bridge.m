@@ -96,10 +96,22 @@ bool pzb_open_settings(void) {
     return dispatch_semaphore_wait(ended, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC)) == 0 && opened;
 }
 
+@interface PZBMenuTarget : PZSettingsTarget
+@end
+
+@implementation PZBMenuTarget
+- (void)statusShowSettings:(id)sender {
+    (void)sender;
+    pzb_start_settings(^(NSError *error) {
+        if (error) dispatch_async(dispatch_get_main_queue(), ^{ pz_settings_show(); });
+    });
+}
+@end
+
 void pzb_status_item(void) {
     static PZSettingsTarget *menu = nil;
     PZSettingsTarget *window = g_settings_target;
-    g_settings_target = menu = [[PZSettingsTarget alloc] init];
+    g_settings_target = menu = [[PZBMenuTarget alloc] init];
     pz_status_item_create();
     if (window) g_settings_target = window;
 }
