@@ -14,7 +14,7 @@ pub enum Msg {
     Own { file: str, id: str, value: str }
     Area { file: str, id: str, change: ui.FieldChange }
     Anchor { file: str, id: str, rect: ui.Rect }
-    Press { file: str, id: str, trigger: ui.Id, rect: ui.Rect }
+    Open { file: str, id: str, trigger: ui.Id, at: Option<ui.Rect>, keys: bool }
     Pick { file: str, id: str, event: hero.PickerEvent }
 }
 
@@ -110,32 +110,37 @@ priv fn Model.owns(m: Model, file: str, f: popzlip.Field) -> bool {
     true
 }
 
+priv fn Model.chosen(m: Model, file: str, f: popzlip.Field) -> Option<u64> {
+    let all = choices(f)
+    if m.owns(file, f) { return .Some(all.len()) }
+    for i in 0..all.len() { if all[i].0 == f.value { return .Some(i) } }
+    .None
+}
+
 priv fn Model.picker(m: Model, file: str, f: popzlip.Field) -> hero.PickerState {
     let all = choices(f)
     let items: Vec<hero.Item> = [hero.Item { key: "$i", label: all[i].1.clone() } for i in 0..all.len()]
-    let chosen = all.len()
-    for i in 0..all.len() { if all[i].0 == f.value { chosen = i } }
-    if f.other {
-        if m.owns(file, f) { chosen = all.len() }
-        items.push(hero.Item { key: "${all.len()}", label: "Other…" })
-    }
-    let count = items.len()
+    if f.other { items.push(hero.Item { key: "${all.len()}", label: "Other…" }) }
     let s = hero.PickerState.new(move items)
-    if chosen < count { let _ = s.data.selected.activate("$chosen", .Single, .Replace, true) }
+    if m.chosen(file, f) is .Some(i) { let _ = s.data.selected.activate("$i", .Single, .Replace, true) }
     move s
+}
+
+priv fn Model.open(mut m: Model, file: str, id: str, trigger: ui.Id, keys: bool, mut cmds: ui.Cmds<Msg>) {
+    let .Some(f) = m.field(file, id) else { return }
+    if !m.loaded.readable { return }
+    let state = m.picker(file, f)
+    let active = m.chosen(file, f) ?? 0
+    let rows = ui.Id.root().child("root").child("menu").child("place").child("panel").child("menu").child("rows")
+    let offset = std.num.max(active, 4u64).to_f32() * 40.0 - 160.0
+    let _ = state.apply(.Open { trigger, first: if keys { rows.index(active) } else { ui.Id.none() }, offset, active: .Some(active) }, mut cmds)
+    m.menu = .Some(Menu { file: file.clone(), id: id.clone(), state: move state })
 }
 
 priv fn Model.pick(mut m: Model, file: str, id: str, move event: hero.PickerEvent, mut cmds: ui.Cmds<Msg>) {
     let .Some(f) = m.field(file, id) else { return }
-    if !m.loaded.readable { return }
-    if event is .Open { trigger, first, offset, active } {
-        m.menu = .Some(Menu { file: file.clone(), id: id.clone(), state: m.picker(file, f) })
-        let rows = ui.Id.root().child("root").child("menu").child("place").child("panel").child("menu").child("rows")
-        event = .Open { trigger, first: if first.is_none() { first } else { rows.index(active ?? 0) }, offset, active }
-    }
     let menu = std.mem.take(mut m.menu)
     let .Some(open) = menu else { return }
-    if open.file != file || open.id != id { return }
     let picked = open.state.apply(event, mut cmds)
     if open.state.overlay.open { m.menu = .Some(move open) }
     let .Some(i) = picked else { return }
@@ -174,12 +179,11 @@ impl ui.App<Msg> for Model {
                     }
                 }
             }
-            if m.menu is .Some(menu) && m.anchor is .Some((key, at)) && key == "${menu.file}/${menu.id}" {
-                if m.field(menu.file, menu.id) is .Some(f) {
-                    let file = menu.file.clone()
-                    let id = menu.id.clone()
-                    hero.select(mut v, "menu", f.label, menu.state, t, hero.Picker { anchor: .Some(at), width: at.w }) { move event => .Pick { file: file.clone(), id: id.clone(), event: move event } }
-                }
+            if m.menu is .Some(menu) && m.field(menu.file, menu.id) is .Some(f) {
+                let at = if m.anchor is .Some((key, rect)) && key == "${menu.file}/${menu.id}" { rect }
+                    else { ui.Rect.new(v.width() * 0.5 - 160.0, v.height() * 0.3, 320.0, 36.0) }
+                let file = menu.file.clone()
+                hero.select(mut v, "menu", f.label, menu.state, t, hero.Picker { anchor: .Some(at), width: at.w }) { move event => .Pick { file: file.clone(), id: f.id.clone(), event: move event } }
             }
         }
     }
@@ -206,19 +210,16 @@ impl ui.App<Msg> for Model {
                 let key = "$file/$id"
                 if !m.loaded.readable { return }
                 let .Some(area) = m.areas.remove(key) else { return }
-                let _ = area.apply(change.clone())
+                let _ = area.apply(change)
                 m.set(file, id, area.value().to_owned())
                 m.areas.insert(move key, move area)
             }
             .Anchor { file, id, rect } => m.anchor = .Some(("$file/$id", rect))
-            .Press { file, id, trigger, rect } => {
-                m.anchor = .Some(("$file/$id", rect))
-                m.pick(file, id, .Open { trigger, first: ui.Id.none() }, mut cmds)
+            .Open { file, id, trigger, at, keys } => {
+                m.anchor = if at is .Some(rect) { .Some(("$file/$id", rect)) } else { Option.None }
+                m.open(file, id, trigger, keys, mut cmds)
             }
-            .Pick { file, id, event } => {
-                if event is .Open { first, .. } && first.is_none() { m.anchor = .None }
-                m.pick(file, id, event.clone(), mut cmds)
-            }
+            .Pick { file, id, event } => m.pick(file, id, event.clone(), mut cmds)
         }
     }
 }
@@ -306,30 +307,23 @@ priv fn option(m: Model, mut v: ui.View<Msg>, t: hero.theme.Theme, file: str, f:
         }
         .Pick => {
             words(mut v, "label", f.label, t)
-            let width = hero.available_width(mut v)
+            let all = choices(f)
+            let shown = if m.chosen(file, f) is .Some(i) { if i < all.len() { all[i].1.clone() } else { "Other…" } } else { f.label.clone() }
+            let spec = hero.Button { variant: .Outline, radius: .Lg, full_width: true, icon: .Some(.ChevronDown), trailing: true, disabled: off }
+            let trigger = v.scope_id().child("picker").child("action")
             let last = m.anchor.clone()
-            v.stack("select", ui.Box {}) { mut v =>
-                let trigger = v.scope_id().child("picker").child("field").child("control").child("action")
-                let spec = hero.Picker { width, disabled: off }
-                if m.menu is .Some(menu) && menu.file == file && menu.id == f.id && !(m.anchor is .Some((at, _)) && at == key) {
-                    hero.select(mut v, "picker", f.label, menu.state, t, spec) { move event => .Pick { file: file.clone(), id: f.id.clone(), event: move event } }
-                } else {
-                    hero.select(mut v, "picker", f.label, m.picker(file, f), t, spec) { move event => .Pick { file: file.clone(), id: f.id.clone(), event: move event } }
-                }
-                if !off {
-                    v.rect("press", ui.Box { h: .Fill })
-                    v.decorative()
-                    v.on_input { move e =>
-                        if e.kind is .Down { .. } { return .Send(.Press { file: file.clone(), id: f.id.clone(), trigger, rect: e.rect }) }
-                        .Pass
+            hero.button_with_target(mut v, "picker", shown, t, spec, .Open { file: file.clone(), id: f.id.clone(), trigger, at: .None, keys: false }) { mut v =>
+                v.describe(0, f.label)
+                v.on_input { move e =>
+                    if off { return .Pass }
+                    if e.kind is .Key { key, .. } && (key == .Enter || key == .Space || key == .Down || key == .Up) {
+                        return .Send(.Open { file: file.clone(), id: f.id.clone(), trigger, at: .Some(e.rect), keys: true })
                     }
+                    if e.kind is .Down { button: .Left, .. } { return .Send(.Open { file: file.clone(), id: f.id.clone(), trigger, at: .Some(e.rect), keys: false }) }
+                    if e.kind is .Move { .. } | .Focus && last != .Some((key.clone(), e.rect)) { return .Send(.Anchor { file: file.clone(), id: f.id.clone(), rect: e.rect }) }
+                    .Pass
                 }
             }
-            v.on_input { move e =>
-                if e.kind is .Move { .. } | .Focus && last != .Some((key.clone(), e.rect)) { return .Send(.Anchor { file: file.clone(), id: f.id.clone(), rect: e.rect }) }
-                .Pass
-            }
-            v.describe(0, f.label)
             if m.owns(file, f) {
                 hero.input(mut v, "own", "Your own value", f.value, t, hero.Input { disabled: off }) { move value => .Own { file: file.clone(), id: f.id.clone(), value: move value } }
             }

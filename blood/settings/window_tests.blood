@@ -85,7 +85,7 @@ priv fn done(mut h: hero.scene.Harness<Model, Msg>) -> Vec<str> {
     move out
 }
 
-priv fn trigger(i: u64) -> str { "$OPTIONS/#$i/select/picker/field/control/action" }
+priv fn trigger(i: u64) -> str { "$OPTIONS/#$i/picker/action" }
 
 priv fn pick(mut h: hero.scene.Harness<Model, Msg>, field: u64, row: u64) {
     click(mut h, trigger(field))
@@ -146,6 +146,7 @@ test "a saved value outside the choices opens with Other active" {
     let h = open(Model.new(move l, .Listening))
     assert h.find("$OPTIONS/#5/own").is_some()
     assert h.speak(trigger(5)).contains("Other")
+    assert h.speak(trigger(5)).contains("Region")
 }
 
 test "each alert shows only when it applies" {
@@ -249,16 +250,13 @@ test "focus asks for a reload, a tick does not" {
     assert m.todo.len() == 1
 }
 
-test "the keyboard reaches every control and opens a select" {
+test "Tab steps through every control on screen and the keyboard opens a select" {
     let h = open(Model.new(loaded(), .Waiting))
-    let wanted = ["root/scroll/page/content/access/open/action", "root/scroll/page/content/theme/tabs/items/#0", "$CARD/header/on/switch/action", "$OPTIONS/#1/input/edit", "$OPTIONS/#2/area", "$OPTIONS/#3/switch/on/switch/action", trigger(4), trigger(5)]
-    let reached: Set<str> = Set.new()
-    for _ in 0..20 {
-        press(mut h, .Tab)
-        for path in wanted { if h.scene.focused() == hero.scene.id(path) { let _ = reached.insert(path.clone()) } }
-    }
+    let tabs = "root/scroll/page/content/theme/tabs/items"
+    let wanted = ["root/scroll/page/content/access/open/action", "$tabs/#0", "$tabs/#1", "$tabs/#2", "$CARD/header/on/switch/action", "$OPTIONS/#1/input/edit", "$OPTIONS/#2/area", "$OPTIONS/#3/switch/on/switch/action", trigger(4), trigger(5)]
     for path in wanted {
-        assert reached.contains(path)
+        press(mut h, .Tab)
+        assert h.scene.focused() == hero.scene.id(path)
     }
     for _ in 0..20 {
         if h.scene.focused() == hero.scene.id(trigger(4)) { break }
@@ -301,7 +299,7 @@ test "VoiceOver can open a select and pick from it" {
     let h = open(Model.new(loaded(), .Listening))
     h.input(.Activate { id: hero.scene.id(trigger(4)) })
     assert h.settle(240)
-    h.input(.Activate { id: hero.scene.id("$OPTIONS/#4/select/picker/place/panel/menu/rows/#1") })
+    h.input(.Activate { id: hero.scene.id("$ROWS/#1") })
     assert h.settle(240)
     assert done(mut h) == ["every lang=de"]
     assert h.model.menu.is_none()
