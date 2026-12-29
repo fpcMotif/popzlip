@@ -138,8 +138,13 @@ bool pzb_watch(void) {
     return pz_monitor_start(pzb_on_event, NULL);
 }
 
+void *objc_autoreleasePoolPush(void);
+void objc_autoreleasePoolPop(void *pool);
+
 void pzb_next_event(double *out) {
     static BOOL launched = NO;
+    static void *pool = NULL;
+    if (pool) objc_autoreleasePoolPop(pool);
     if (!launched) {
         launched = YES;
         [NSApp finishLaunching];
@@ -152,6 +157,7 @@ void pzb_next_event(double *out) {
             [NSApp updateWindows];
         }
     }
+    pool = objc_autoreleasePoolPush();
     pzb_event next = g_queue[g_head++];
     out[0] = next.kind;
     out[1] = next.x;
