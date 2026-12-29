@@ -22,14 +22,13 @@ priv fn save(t: Todo) needs { std.sys.Env, std.sys.Fs } fails { popzlip.Unusable
         .SetOption { file, id, value } => popzlip.change_preference(popzlip.preferences_path(), file) { mut p =>
             if value is .Some(text) { p.options.insert(id.clone(), text.clone()) } else { let _ = p.options.shift_remove(id) }
         }?
-        .Reload | .OpenAccess | .Copy { .. } | .Paste { .. } => {}
+        .OpenAccess | .Copy { .. } | .Paste { .. } => {}
     }
 }
 
 priv fn Model.carry_out(mut m: Model, t: Todo, mut r: ui.app.Runner<ui.app.Main, Msg>) needs { popzlip.Mac, std.sys.Env, std.sys.Fs, ui.WindowHost } {
     match t {
         .OpenAccess => { let _ = popzlip.Mac.accessibility_settings() }
-        .Reload => { m.reload(read()); popzlip.Mac.tell_changed() }
         .Copy { text } => { let _ = r.with_window(ui.app.MAIN) { mut sh => let _ = sh.clipboard_write(text) } }
         .Paste { file, id } => {
             let _ = r.with_window(ui.app.MAIN) { mut sh => if sh.clipboard_read() is .Some(text) { m.put(file, id, .Paste, text.replace("\r\n", "\n")) } }
@@ -37,7 +36,7 @@ priv fn Model.carry_out(mut m: Model, t: Todo, mut r: ui.app.Runner<ui.app.Main,
         _ => {
             let saved: Option<()> = try save(t)
             if saved.is_some() { m.problem = ""; popzlip.Mac.tell_changed(); return }
-            m.reload(read())
+            m.stale = true
             m.problem = "Popzlip could not save this in ${if t is .SetTheme { .. } { popzlip.config_path() } else { popzlip.preferences_path() }}."
         }
     }
@@ -49,6 +48,7 @@ priv fn Model.settle(mut m: Model, mut r: ui.app.Runner<ui.app.Main, Msg>) needs
         for t in todo { m.carry_out(t, mut r) }
         r.invalidate(ui.app.MAIN)
     }
+    if m.stale { m.reload(read()); popzlip.Mac.tell_changed(); r.invalidate(ui.app.MAIN) }
 }
 
 priv fn window(m: Model, mut sh: ui.app.Shell<ui.app.Main, Msg>) {

@@ -6,7 +6,6 @@ pub enum Todo {
     SetTheme { name: str }
     SetOn { file: str, on: bool }
     SetOption { file: str, id: str, value: Option<str> }
-    Reload
     OpenAccess
     Copy { text: str }
     Paste { file: str, id: str }
@@ -36,6 +35,7 @@ pub struct Model {
     pub problem: str = ""
     pub metal: bool = false
     pub todo: Vec<Todo> = []
+    pub stale: bool = false
     pub menu: Option<Menu> = .None
     pub at: Option<ui.Rect> = .None
     pub opening: Option<Msg> = .None
@@ -60,7 +60,7 @@ pub fn Model.reload(mut m: Model, move loaded: Loaded) {
     let was = [e.fields.clone() for e in m.loaded.extensions]
     m.top = m.loaded.readable && !loaded.readable || m.loaded.themable && !loaded.themable
     m.loaded = loaded
-    m.problem = ""
+    m.stale = false
     if !m.loaded.readable || was != [e.fields.clone() for e in m.loaded.extensions] { m.menu = .None; m.at = .None; m.opening = .None; m.quiet = ui.Id.none() }
     m.keep_areas()
 }
@@ -281,7 +281,7 @@ impl ui.App<Msg> for Model {
     }
     fn on(mut m: Self, msg: Msg, mut cmds: ui.Cmds<Msg>) {
         match msg {
-            .Focus { on } => if on { m.todo.push(.Reload) }
+            .Focus { on } => if on { m.stale = true; m.problem = "" }
             .Seen => m.problem = ""
             .OpenAccess => m.todo.push(.OpenAccess)
             .Theme { nav } => {

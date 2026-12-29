@@ -93,7 +93,6 @@ priv fn done(mut h: hero.scene.Harness<Model, Msg>) -> Vec<str> {
             .SetTheme { name } => "theme $name"
             .SetOn { file, on } => "on $file $on"
             .SetOption { file, id, value } => if value is .Some(text) { "$file $id=$text" } else { "$file $id default" }
-            .Reload => "reload"
             .OpenAccess => "access"
             .Copy { text } => "copy $text"
             .Paste { file, id } => "paste $file $id"
@@ -327,13 +326,16 @@ test "a menu closes when an option moves, and every select still opens" {
     assert done(mut h) == ["every lang=de"]
 }
 
-test "only coming to the front asks for a reload" {
+test "coming to the front asks for a reload, which never runs before a change made by the same click" {
     let m = Model.new(loaded(), .Listening)
     let cmds = ui.Cmds.new<Msg>()
     m.on(.Focus { on: false }, mut cmds)
-    assert m.todo.is_empty()
+    assert !m.stale
     m.on(.Focus { on: true }, mut cmds)
-    assert m.todo.len() == 1 && m.todo[0] is .Reload
+    m.on(.Switch { file: "every", on: false }, mut cmds)
+    assert m.stale && m.todo.len() == 1 && m.todo[0] is .SetOn { on: false, .. }
+    m.reload(loaded())
+    assert !m.stale
 }
 
 test "a menu opened with the mouse works with the keyboard and gives the focus back, without a ring until a key is used" {
@@ -444,10 +446,13 @@ test "Tab reaches every control of a page that is longer than the window, there 
     }
 }
 
-test "the message about a change that was not saved goes when the files are read again" {
+test "the message about a change that was not saved stays while the files are read again, and goes when the window comes to the front" {
     let m = Model.new(loaded(), .Listening)
+    let cmds = ui.Cmds.new<Msg>()
     m.problem = "Popzlip could not save this."
     m.reload(loaded())
+    assert !m.problem.is_empty()
+    m.on(.Focus { on: true }, mut cmds)
     assert m.problem.is_empty()
 }
 
