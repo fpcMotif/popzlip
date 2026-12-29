@@ -311,6 +311,77 @@ test "the keys of a long menu still work after the wheel moved the chosen row ou
     }
 }
 
+test "the end of a box for several lines that is taller than the window stays in view while someone writes there" {
+    let l = loaded()
+    let text = std.text.join(["line $i" for i in 0..60], "\n")
+    for f in mut l.extensions[0].fields { if f.id == "note" { f.value = text.clone() } }
+    let h = open(Model.new(move l, .Listening), 640.0)
+    click(mut h, "$OPTIONS/#1/input/edit")
+    press(mut h, .Tab)
+    let end = 640.0f32 - FADE
+    for typed in ["", "x", "\n"] {
+        type_text(mut h, typed)
+        rest(mut h)
+        let at = h.find("$OPTIONS/#2/area") ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+        assert at.h > 640.0 && at.y + at.h == end
+    }
+    press(mut h, .Up)
+    wheel(mut h, -300.0)
+    type_text(mut h, "y")
+    rest(mut h)
+    let at = h.find("$OPTIONS/#2/area") ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+    assert at.y + at.h == end + 300.0
+}
+
+test "a box for several lines that grows past the edge of the window stays in view" {
+    let h = open(Model.new(loaded(), .Listening), 400.0)
+    click(mut h, "$OPTIONS/#1/input/edit")
+    press(mut h, .Tab)
+    for _ in 0..12 {
+        press(mut h, .Enter)
+        let at = h.find("$OPTIONS/#2/area") ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+        assert at.y >= BAR + FADE && at.y + at.h <= 400.0 - FADE
+    }
+}
+
+test "a click on another box for several lines leaves the page where it is" {
+    let box = "    type: string\n    multiline: true\n    default value: \"${std.text.join(["line $i" for i in 0..20], "\\n")}\"\n"
+    let two = one("two", "name: Two\nurl: https://example.com/***\noptions:\n  - identifier: a\n    label: A\n$box  - identifier: b\n    label: B\n$box")
+    let h = open(Model.new(Loaded { extensions: [move two], readable: true, folder: "/x", theme: "dark" }, .Listening), 640.0)
+    let base = "root/window/list/scroll/content/two/options"
+    click(mut h, "$base/#0/area")
+    type_text(mut h, "x")
+    rest(mut h)
+    let .Some(before) = h.find("$base/#1/area") else { assert false
+        return }
+    assert before.y < 600.0 && before.y + before.h > 640.0
+    h.input(.Down { x: before.x + 20.0, y: before.y + 10.0 })
+    h.input(.Up { x: before.x + 20.0, y: before.y + 10.0 })
+    rest(mut h)
+    assert h.scene.focused() == hero.scene.id("$base/#1/area")
+    assert h.find("$base/#1/area") == .Some(before)
+}
+
+test "characters that need an input method reach a box for several lines as well" {
+    let h = open(Model.new(loaded(), .Listening))
+    click(mut h, "$OPTIONS/#1/input/edit")
+    assert h.model.writing.is_none()
+    assert h.scene.slab.shown.ime_cursor.active == 1
+    h.key(.Tab)
+    assert h.model.follow(mut h.scene)
+    assert h.model.writing.is_some()
+    h.redraw()
+    rest(mut h)
+    assert h.scene.slab.shown.ime_cursor.active == 0
+    assert h.model.writing is .Some(now) && h.find("$OPTIONS/#2/area") is .Some(at) && now.at == at
+    h.input(.Preedit { text: "ni", cursor_start: 2, cursor_end: 2 })
+    h.input(.Commit { text: "你", composed: true })
+    rest(mut h)
+    assert done(mut h) == ["every note=one你"]
+    click(mut h, trigger(4))
+    assert h.model.writing.is_none()
+}
+
 test "a reload with the same data keeps the open menu, the cursor and the scroll" {
     let h = open(Model.new(loaded(), .Listening), 400.0)
     wheel(mut h, 300.0)

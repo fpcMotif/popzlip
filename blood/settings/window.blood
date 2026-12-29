@@ -29,6 +29,9 @@ pub enum Msg {
 
 pub struct Menu { pub file: str, pub id: str, pub state: hero.PickerState }
 
+@derive(Copy)
+pub struct Writing { pub id: ui.Id, pub rev: u64, pub ends: bool, pub at: ui.Rect }
+
 pub struct Model {
     pub loaded: Loaded
     pub access: popzlip.Access
@@ -44,6 +47,7 @@ pub struct Model {
     pub step: bool = false
     pub here: ui.Id = ui.Id.none()
     pub stops: Vec<ui.Id> = []
+    pub writing: Option<Writing> = .None
     pub areas: Map<str, hero.TextAreaState> = Map.new()
     pub own: Set<str> = Set.new()
 }
@@ -209,7 +213,18 @@ priv fn Model.beside(m: Model, back: bool) -> ui.Id {
 
 priv fn panel() -> ui.Id { ui.Id.root().child("root").child("menu").child("place").child("panel") }
 
+priv fn writing(w: ui.Scene<Msg>) -> Option<Writing> {
+    for f in w.slab.v.fields {
+        if f.id != w.focused() || !(f.kind is .MultiLine) { continue }
+        if w.rect_of(f.id) is .Some(at) { return .Some(Writing { id: f.id, rev: f.text_rev, ends: f.selection.caret == f.value_len.to_u64(), at }) }
+    }
+    .None
+}
+
+priv fn tall(r: ui.Rect, h: f32) -> bool { r.h > h - BAR - 2.0 * FADE }
+
 priv fn away(r: ui.Rect, h: f32) -> f32 {
+    if tall(r, h) { return r.y + r.h - h + FADE }
     if r.y >= BAR + FADE && r.y + r.h <= h - FADE { 0.0 } else { r.y + (r.h - h - BAR) * 0.5 }
 }
 
@@ -219,6 +234,12 @@ priv fn Model.scroll(mut m: Model, mut w: ui.Scene<Msg>, dy: f32) -> bool {
 }
 
 pub fn Model.follow(mut m: Model, mut w: ui.Scene<Msg>) -> bool {
+    let moved = m.keep_up(mut w)
+    m.writing = writing(w)
+    moved
+}
+
+priv fn Model.keep_up(mut m: Model, mut w: ui.Scene<Msg>) -> bool {
     let opening = std.mem.take(mut m.opening)
     if opening is .Some(msg) && msg is .Pick { event, .. } && event is .Open { trigger, .. } {
         m.at = w.rect_of(trigger)
@@ -248,7 +269,9 @@ pub fn Model.follow(mut m: Model, mut w: ui.Scene<Msg>) -> bool {
     }
     if !std.mem.take(mut m.step) {
         if !w.focused().is_none() { m.here = w.focused() }
-        return false
+        let .Some(now) = writing(w) else { return false }
+        if !(m.writing is .Some(was) && was.id == now.id && was.rev != now.rev) || !now.ends && tall(now.at, h) { return false }
+        return m.scroll(mut w, away(now.at, h))
     }
     let id = m.here
     let .Some(r) = w.rect_of(id) else { return false }

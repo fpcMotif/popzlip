@@ -67,6 +67,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs } {
         defer r.close()
         r.set_idle_wait_ms(1000)
         let dressed = false
+        let writing = false
         while r.next(mut m, window, { _id, s, mut v => ui.App.draw(s, mut v) }, { mut s, move msg, mut cmds => ui.App.on(mut s, msg, mut cmds) }) {
             if !dressed && r.is_open(ui.app.MAIN) {
                 dressed = true
@@ -84,6 +85,10 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs } {
                 r.restore_slot(ix, move slot)
             }
             if moved { r.invalidate(ui.app.MAIN); r.wake_now() }
+            if writing || m.writing.is_some() {
+                writing = m.writing.is_some()
+                let _ = r.with_window(ui.app.MAIN) { mut sh => let _ = sh.set_ime_cursor(if m.writing is .Some(now) { ui.ImeCursor.at(now.at, 0, 0) } else { sh.core.ime_cursor }) }
+            }
         }
         m.settle(mut r)
     }
