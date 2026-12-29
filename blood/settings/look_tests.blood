@@ -1,5 +1,25 @@
 namespace settings
 
+struct Top { theme: str, metal: bool, share: f32 }
+
+impl ui.App<()> for Top {
+    fn draw(m: Self, mut v: ui.View<()>) {
+        v.col("page", ui.Box { gap: 16.0 }) { mut v =>
+            header(mut v, m.theme, m.metal, m.share)
+            v.rect("next", ui.Box { h: .Fixed(10.0) })
+        }
+    }
+    fn on(mut _m: Self, _msg: (), mut _cmds: ui.Cmds<()>) {}
+}
+
+priv fn top(theme: str, metal: bool, share: f32) -> hero.scene.Harness<Top, ()> {
+    let h = hero.scene.Harness.open<Top, ()>(Top { theme: theme.clone(), metal, share }, 560.0, 640.0, true)
+    h.redraw()
+    move h
+}
+
+priv fn painted(h: hero.scene.Harness<Top, ()>) -> Vec<f32> { [p.mark.fill.r for p in h.scene.slab.v.decl.paints] }
+
 priv fn over(c: hero.core.RgbaColor, ground: hero.core.RgbaColor) -> hero.core.RgbaColor {
     let b = hero.for_blend(c, ground)
     hero.core.mix(ground, hero.core.with_alpha(b, 1.0), b.a)
@@ -34,4 +54,27 @@ test "every text in the Blood theme is readable" {
         pairs.push(("$role chip", soft, over(t.soft(role, false), t.surface)))
     }
     assert [name.clone() for (name, ink, ground) in pairs if hero.core.contrast(ink, ground) < 4.5] == []
+}
+
+test "only the Blood theme has a header" {
+    for theme in ["dark", "light"] {
+        let h = top(theme, true, 0.5)
+        assert painted(h) == [] && h.find("page/next") == .Some(ui.Rect.new(0.0, 0.0, 560.0, 10.0))
+    }
+    let h = top("blood", false, 0.5)
+    assert painted(h) == [] && h.speak("page/header/name") == "Popzlip, heading"
+}
+
+test "the drop fills to the share, then rests" {
+    let h = top("blood", true, 0.25)
+    assert painted(h) == [0.0, 0.25] && h.flags("page/header/logo").is_none() && h.flags("page/header/level").is_none()
+    h.model.share = 0.75
+    h.redraw()
+    let _ = h.frame(50000000)
+    assert painted(h)[1] > 0.25 && painted(h)[1] < 0.75
+    assert h.settle(240) && painted(h) == [0.0, 0.75]
+    h.scene.prefer(.Reduced)
+    h.model.share = 0.0
+    h.redraw()
+    assert painted(h) == [0.0, 0.0] && !h.scene.wants_frame_now()
 }

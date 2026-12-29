@@ -49,7 +49,7 @@ priv fn window(m: Model, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
 }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs } {
-    provide { ui.WindowHost, popzlip.Mac } {
+    provide { ui.WindowHost, popzlip.Mac, Skin } {
         let m = Model.new(read(), popzlip.Access.of(popzlip.Mac.reported()))
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
         defer r.close()

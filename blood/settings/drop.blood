@@ -1,0 +1,72 @@
+namespace settings
+
+const DROP_SHADER: str = """
+fragment QuadFOut drop_fs(
+    QuadVOut in [[stage_in]], device const QuadInst *quads [[buffer(0)]], constant FrameUniforms &u [[buffer(1)]],
+    device const ClipRect *clips [[buffer(2)]], constant float2 &target_px [[buffer(4)]]
+) {
+    device const QuadInst &q = quads[in.iid];
+    float2 pt = frag_pt(in.pos, u.viewport_pt, target_px, u.scale);
+    float cover = 1.0f;
+    if ((q.flags & 32u) != 0u) {
+        uint slot = q.flags >> 16u;
+        if (slot >= 16384u) discard_fragment();
+        cover = clip_coverage(clips[slot], pt, 0.25f);
+    } else if (clip_reject(q.clip, pt)) discard_fragment();
+    float2 size = q.rect.zw, uv = (pt - q.rect.xy)/size;
+    float3 c;
+    if (q.fill.z == 0.0h) {
+        float2 h = (uv-float2(.5,.635))*float2(1.f,1.065f);
+        float neck = saturate(-h.y/.65f);
+        float r = .361f*(1.f-smoothstep(0.f,1.f,neck));
+        float d = h.y<0.f ? abs(h.x)-r : length(h)-.361f;
+        cover *= 1.f-smoothstep(-.022f,.016f,d);
+        c = mix(float3(1,.125,.11),float3(.24,.0005,.014),smoothstep(.20f,.93f,uv.y+.23f*h.x));
+        c += float3(.28,.001,.04)*exp(-abs(uv.y-.44f)*7.f);
+        float arc = abs(length(h)-.245f);
+        c += float3(1.f,.72f,.62f)*(1.f-smoothstep(.011f,.039f,arc))
+             *smoothstep(.04f,.11f,-h.x)*smoothstep(-.15f,-.076f,h.y);
+    } else {
+        float2 h = (uv-float2(.5,.615))*float2(1.f,1.145f);
+        float neck = saturate(-h.y/.67f);
+        float radius = .364f*(1.f-neck*neck*(2.14f-1.14f*neck));
+        float d = h.y<0.f ? (abs(h.x)-radius)*.85f : length(h)-.364f;
+        d = max(d,-h.y-.67f);
+        cover *= 1.f-smoothstep(-.008f,.008f,d);
+        float edge = max(-d,0.f);
+        float x = h.x/max(.014f,radius);
+        float level = float(q.fill.x), t = 5.f*level;
+        float3 light = float3(1,.39,.25);
+        float surface = .936f-.896f*level;
+        float swell = min(1.f,min(level,1.f-level)*12.f);
+        surface += swell*(.018f*sin(6.7f*uv.x+3.14159f*t)+.010f*sin(10.f*uv.x-2.35619f*t)-.026f*x*x);
+        float lip = .041f*sqrt(saturate(1.f-x*x))*swell;
+        float depth = uv.y-surface;
+        float wet = smoothstep(-.006f,.006f,depth+lip)*step(.0001f,level);
+        float ridge = exp(-abs(depth-lip)*145.f);
+        float spec = exp(-abs(depth+lip)*108.f);
+        c = float3(.018,.001,.005)+float3(.118,.005,.014)*(.45f+.4f*x);
+        c += float3(.24,.044,.054)*exp(-9.f*edge)*smoothstep(.2f,.72f,-x);
+        float3 wine = mix(float3(.93,.006,.026),float3(.19,.0009,.009),smoothstep(.0f,.45f,depth));
+        wine += float3(.94,.009,.031)*.39f*exp(-abs(h.y-.277f)*14.f);
+        wine *= .54f+.46f*smoothstep(.0f,.096f,edge);
+        float3 face = mix(float3(1,.039,.055),float3(1,.30,.23),saturate(.48f-x*.48f));
+        wine = mix(wine,face,1.f-smoothstep(-.004f,.005f,depth-lip));
+        c = mix(c,wine+light*(.43f*ridge+.49f*spec),wet);
+        for (int j=0;j<7;j++) {
+            float u0 = float(j)*.618034f;
+            float age = fract(t*.25f+u0);
+            float2 bubble = float2(.5f+.24f*sin(u0*18.f+age*2.f),mix(.925f,surface+.05f,age));
+            float dist = length((uv-bubble)*size);
+            c += float3(1,.35,.23)*exp(-dist*dist*.88f)*wet*sin(age*3.14159f);
+        }
+        float left = smoothstep(.18f,.31f,-h.x+.19f*neck)*smoothstep(.21f,.31f,uv.y)*(1.f-smoothstep(.50f,.57f,uv.y));
+        float right = smoothstep(.1f,.23f,h.x)*smoothstep(.60f,.68f,uv.y)*(1.f-smoothstep(.80f,.85f,uv.y));
+        float shine = exp(-pow(abs(edge-.050f)*84.f,2.f))*left + exp(-pow(abs(edge-.064f)*82.f,2.f))*right;
+        c += float3(1,.72,.64)*shine*.89f;
+        c += float3(.97,.105,.094)*exp(-edge*112.f);
+        c += float3(.53,.105,.09)*exp(-abs(edge-.029f)*96.f)*smoothstep(.14f,.34f,h.y);
+    }
+    return quad_over(float4(c*cover,cover));
+}
+"""

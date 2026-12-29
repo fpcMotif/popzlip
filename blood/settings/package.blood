@@ -11,4 +11,5 @@ Package {
         Dep { name: "hero", source: .Git { url: "https://github.com/Porabuild/BloodHeroUI.git", tag: "v0.2.0", path: "packages/components" } }
     ]
     test_deps: [Dep { name: "hero.scene", source: .Git { url: "https://github.com/Porabuild/BloodHeroUI.git", tag: "v0.2.0", path: "packages/scene" } }]
+    ffi: Ffi { symbols: ["blood_mac_register_material"] }
 }
