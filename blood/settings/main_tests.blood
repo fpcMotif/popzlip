@@ -1,0 +1,41 @@
+namespace settings
+
+const MARKED: str = "name: Marked
+url: x
+options:
+- { identifier: mark, type: string, default value: hi }
+"
+
+fn marked(on: bool, move value: Option<str>) -> Vec<Todo> { [.SetOn { file: "a.yaml", on }, .SetOption { file: "a.yaml", id: "mark", value }] }
+
+fn saved(t: Todo) -> bool needs { std.sys.Env, std.sys.Fs } { let done: Option<()> = try save(t); done.is_some() }
+
+test "each change is saved where popzlip reads it, and a change back leaves nothing behind" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Env.TestControl.set("XDG_CONFIG_HOME", "/c")
+        std.sys.Fs.make_dir_all("/c/popzlip/extensions")?
+        std.sys.write_text("/c/popzlip/extensions/a.yaml", MARKED)?
+        for t in marked(false, .Some("yo")) { save(t)? }
+        save(.SetTheme { name: "blood" })?
+        let now = read()
+        assert now.theme == "blood" && now.readable && now.folder == "/c/popzlip/extensions"
+        assert !now.extensions[0].on && now.extensions[0].fields[0].value == "yo"
+        assert popzlip.chosen()?[0].fields[0].value == "yo" && popzlip.load(popzlip.config_path())?.theme == "blood"
+        for t in marked(true, .None) { save(t)? }
+        assert popzlip.load_preferences(popzlip.preferences_path())?.is_empty()
+    }
+}
+test "a file that cannot be read is shown as it is and never written over" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Env.TestControl.set("XDG_CONFIG_HOME", "/c")
+        std.sys.Fs.make_dir_all("/c/popzlip/extensions")?
+        std.sys.write_text("/c/popzlip/extensions/a.yaml", MARKED)?
+        std.sys.write_text(popzlip.preferences_path(), "{")?
+        std.sys.write_text(popzlip.config_path(), "{")?
+        let now = read()
+        assert !now.readable && now.extensions.len() == 1 && now.theme == "dark"
+        for t in marked(false, .Some("yo")) { assert !saved(t) }
+        assert !saved(.SetTheme { name: "light" })
+        assert std.sys.Fs.read_text(popzlip.preferences_path())? == "{" && std.sys.Fs.read_text(popzlip.config_path())? == "{"
+    }
+}

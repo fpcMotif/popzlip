@@ -10,7 +10,7 @@ priv fn read() -> Loaded needs { std.sys.Env, std.sys.Fs } {
     Loaded { extensions: picked ?? popzlip.installed(folder), readable, folder, theme: (config ?? popzlip.Config {}).theme }
 }
 
-priv fn Todo.save(t: Todo) needs { std.sys.Env, std.sys.Fs } fails { popzlip.Unusable, std.sys.IoError } {
+priv fn save(t: Todo) needs { std.sys.Env, std.sys.Fs } fails { popzlip.Unusable, std.sys.IoError } {
     match t {
         .SetTheme { name } => {
             let c = popzlip.load(popzlip.config_path())?
@@ -28,9 +28,9 @@ priv fn Todo.save(t: Todo) needs { std.sys.Env, std.sys.Fs } fails { popzlip.Unu
 priv fn Model.carry_out(mut m: Model, t: Todo) needs { popzlip.Mac, std.sys.Env, std.sys.Fs } {
     match t {
         .OpenAccess => { let _ = popzlip.Mac.accessibility_settings() }
-        .Reload => m.reload(read())
+        .Reload => { m.reload(read()); popzlip.Mac.tell_changed() }
         _ => {
-            let saved: Option<()> = try t.save()
+            let saved: Option<()> = try save(t)
             if saved.is_some() { m.problem = ""; popzlip.Mac.tell_changed(); return }
             m.reload(read())
             m.problem = "Popzlip could not save this in ${if t is .SetTheme { .. } { popzlip.config_path() } else { popzlip.preferences_path() }}."
