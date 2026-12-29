@@ -4,7 +4,20 @@ pub struct Loaded { pub extensions: Vec<popzlip.Extension>, pub readable: bool, 
 
 pub enum Todo { SetTheme { name: str }, SetOn { file: str, on: bool }, SetOption { file: str, id: str, value: Option<str> }, Reload, OpenAccess }
 
-pub enum Msg { Tick, Focus { on: bool }, OpenAccess, Theme { name: str }, Switch { file: str, on: bool } }
+pub enum Msg {
+    Tick
+    Focus { on: bool }
+    OpenAccess
+    Theme { nav: hero.Navigation }
+    Switch { file: str, on: bool }
+    Edit { file: str, id: str, value: str }
+    Own { file: str, id: str, value: str }
+    Area { file: str, id: str, change: ui.FieldChange }
+    Anchor { file: str, id: str, rect: ui.Rect }
+    Pick { file: str, id: str, event: hero.PickerEvent }
+}
+
+pub struct Menu { pub file: str, pub id: str, pub state: hero.PickerState }
 
 pub struct Model {
     pub loaded: Loaded
@@ -12,43 +25,299 @@ pub struct Model {
     pub problem: str = ""
     pub metal: bool = false
     pub todo: Vec<Todo> = []
+    pub menu: Option<Menu> = .None
+    pub anchor: Option<(str, ui.Rect)> = .None
+    pub areas: Map<str, hero.TextAreaState> = Map.new()
+    pub own: Set<str> = Set.new()
 }
 
-pub fn Model.new(move loaded: Loaded, access: popzlip.Access) -> Model { Model { loaded, access } }
+priv const THEMES: str = "dark light blood"
 
-pub fn Model.reload(mut m: Model, move loaded: Loaded) { m.loaded = loaded }
+pub fn Model.new(move loaded: Loaded, access: popzlip.Access) -> Model {
+    let m = Model { loaded, access }
+    m.keep_areas()
+    move m
+}
+
+pub fn Model.reload(mut m: Model, move loaded: Loaded) {
+    let was: Option<popzlip.Field> = if m.menu is .Some(menu) { m.field(menu.file, menu.id) } else { Option.None }
+    m.loaded = loaded
+    let now: Option<popzlip.Field> = if m.menu is .Some(menu) { m.field(menu.file, menu.id) } else { Option.None }
+    let same = was is .Some(a) && now is .Some(b) && a.choices == b.choices && a.other == b.other && a.none == b.none
+    if !same || !m.loaded.readable { m.menu = .None }
+    m.keep_areas()
+}
+
+priv fn Model.keep_areas(mut m: Model) {
+    for e in m.loaded.extensions {
+        for f in e.fields {
+            if f.control != .Lines { continue }
+            let key = "${e.file}/${f.id}"
+            if m.areas.get_view(key) is .Some(area) && area.value() == f.value { continue }
+            m.areas.insert(move key, hero.TextAreaState.new(f.value.clone()))
+        }
+    }
+}
+
+priv fn Model.field(m: Model, file: str, id: str) -> Option<popzlip.Field> {
+    for e in m.loaded.extensions {
+        if e.file != file { continue }
+        for f in e.fields { if f.id == id { return .Some(f.clone()) } }
+    }
+    .None
+}
+
+priv fn Model.set(mut m: Model, file: str, id: str, value: str) {
+    if !m.loaded.readable { return }
+    for e in mut m.loaded.extensions {
+        if e.file != file { continue }
+        for f in mut e.fields {
+            if f.id != id || f.value == value { continue }
+            f.value = value.clone()
+            m.todo.push(.SetOption { file: file.clone(), id: id.clone(), value: if value == f.usual { .None } else { .Some(value.clone()) } })
+        }
+    }
+}
+
+priv fn runs(e: popzlip.Extension) -> bool {
+    for o in e.offers { if !(o.how is .Cannot { .. }) { return true } }
+    false
+}
 
 pub fn Model.share(m: Model) -> f32 {
     let on: u64 = 0
     let all: u64 = 0
     for e in m.loaded.extensions {
-        if e.offers.is_empty() || e.offers[0].how is .Cannot { .. } { continue }
+        if !runs(e) { continue }
         all += 1
-        if e.on { on += 1 }
+        if e.on && m.loaded.readable { on += 1 }
     }
     if all == 0 { 0.0 } else { on.to_f32() / all.to_f32() }
+}
+
+priv fn choices(f: popzlip.Field) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    if f.none { out.push(("", "None")) }
+    for (value, name) in f.choices { out.push((value.clone(), name.clone())) }
+    out
+}
+
+priv fn Model.owns(m: Model, file: str, f: popzlip.Field) -> bool {
+    if !f.other { return false }
+    if m.own.contains("$file/${f.id}") { return true }
+    for (value, _) in choices(f) { if value == f.value { return false } }
+    true
+}
+
+priv fn Model.picker(m: Model, file: str, f: popzlip.Field) -> hero.PickerState {
+    let all = choices(f)
+    let items: Vec<hero.Item> = [hero.Item { key: "$i", label: all[i].1.clone() } for i in 0..all.len()]
+    let chosen = all.len()
+    for i in 0..all.len() { if all[i].0 == f.value { chosen = i } }
+    if f.other {
+        if m.owns(file, f) { chosen = all.len() }
+        items.push(hero.Item { key: "${all.len()}", label: "Other…" })
+    }
+    let count = items.len()
+    let s = hero.PickerState.new(move items)
+    if chosen < count { let _ = s.data.selected.activate("$chosen", .Single, .Replace, true) }
+    move s
+}
+
+priv fn Model.pick(mut m: Model, file: str, id: str, move event: hero.PickerEvent, mut cmds: ui.Cmds<Msg>) {
+    let .Some(f) = m.field(file, id) else { return }
+    if !m.loaded.readable { return }
+    if event is .Open { trigger, first, offset, active } {
+        m.menu = .Some(Menu { file: file.clone(), id: id.clone(), state: m.picker(file, f) })
+        let rows = ui.Id.root().child("root").child("menu").child("place").child("panel").child("menu").child("rows")
+        event = .Open { trigger, first: if first.is_none() { first } else { rows.index(active ?? 0) }, offset, active }
+    }
+    let menu = std.mem.take(mut m.menu)
+    let .Some(open) = menu else { return }
+    if open.file != file || open.id != id { return }
+    let picked = open.state.apply(event, mut cmds)
+    if open.state.overlay.open { m.menu = .Some(move open) }
+    let .Some(i) = picked else { return }
+    let all = choices(f)
+    if i < all.len() {
+        let _ = m.own.remove("$file/$id")
+        m.set(file, id, all[i].0)
+    } else {
+        let _ = m.own.insert("$file/$id")
+    }
 }
 
 impl ui.App<Msg> for Model {
     fn draw(m: Self, mut v: ui.View<Msg>) {
         let t = look(m.loaded.theme)
-        v.col("page", ui.Box { h: .Fill, gap: 16.0, pad: ui.Insets.all(20.0), style: v.style(ui.Style { bg: .Some(hero.ink(t.background)) }) }) { mut v =>
-            header(mut v, m.loaded.theme, m.metal, m.share())
-            for e in m.loaded.extensions {
-                hero.switch(mut v, e.file, e.name, e.on, t, hero.Choice {}, Msg.Switch { file: e.file.clone(), on: !e.on })
+        let height = v.height()
+        let width = std.f32.min(520.0, v.width() - 40.0)
+        v.stack("root", ui.Box { h: .Fill }) { mut v =>
+            v.scroll("scroll", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(hero.ink(t.background)) }) }) { mut v =>
+                v.col("page", ui.Box { min_h: height, align: .Center, pad: ui.Insets.all(20.0) }) { mut v =>
+                    v.col("content", ui.Box { w: .Fixed(width), gap: 16.0 }) { mut v =>
+                        header(mut v, m.loaded.theme, m.metal, m.share())
+                        alerts(m, mut v, t)
+                        v.col("theme", ui.Box { gap: 8.0 }) { mut v =>
+                            hero.heading(mut v, "title", "Theme", t, .H6)
+                            let items = [hero.Item { key: "dark", label: "Dark" }, hero.Item { key: "light", label: "Light" }, hero.Item { key: "blood", label: "Blood" }]
+                            let active: u64 = match m.loaded.theme { "light" => 1, "blood" => 2, _ => 0 }
+                            hero.tabs(mut v, "tabs", items, active, t, hero.Tabs {}) { nav => .Theme { nav } }
+                        }
+                        hero.heading(mut v, "extensions", "Extensions", t, .H6)
+                        if m.loaded.extensions.is_empty() {
+                            let empty = hero.EmptyState { title: "No extensions yet", description: "Put .popclipext folders or snippet files in ${m.loaded.folder}.", surface: .Default }
+                            hero.empty_state(mut v, "empty", t, empty) { mut _v => () }
+                        }
+                        for e in m.loaded.extensions { card(m, mut v, t, e) }
+                    }
+                }
+            }
+            if m.menu is .Some(menu) && m.anchor is .Some((key, at)) && key == "${menu.file}/${menu.id}" {
+                if m.field(menu.file, menu.id) is .Some(f) {
+                    let file = menu.file.clone()
+                    let id = menu.id.clone()
+                    hero.select(mut v, "menu", f.label, menu.state, t, hero.Picker { anchor: .Some(at), width: at.w }) { move event => .Pick { file: file.clone(), id: id.clone(), event: move event } }
+                }
             }
         }
     }
-    fn on(mut m: Self, msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+    fn on(mut m: Self, msg: Msg, mut cmds: ui.Cmds<Msg>) {
         match msg {
             .Tick => {}
             .Focus { on } => if on { m.todo.push(.Reload) }
             .OpenAccess => m.todo.push(.OpenAccess)
-            .Theme { name } => { m.loaded.theme = name.clone(); m.todo.push(.SetTheme { name: name.clone() }) }
+            .Theme { nav } => {
+                let name = THEMES.split(" ")[nav.focus(mut cmds)].clone()
+                if name != m.loaded.theme { m.loaded.theme = name.clone(); m.todo.push(.SetTheme { name: move name }) }
+            }
             .Switch { file, on } => {
+                if !m.loaded.readable { return }
                 for e in mut m.loaded.extensions { if e.file == file { e.on = on } }
                 m.todo.push(.SetOn { file: file.clone(), on })
             }
+            .Edit { file, id, value } => m.set(file, id, value)
+            .Own { file, id, value } => {
+                let _ = m.own.insert("$file/$id")
+                m.set(file, id, value)
+            }
+            .Area { file, id, change } => {
+                let key = "$file/$id"
+                if !m.loaded.readable { return }
+                let .Some(area) = m.areas.remove(key) else { return }
+                let _ = area.apply(change.clone())
+                m.set(file, id, area.value().to_owned())
+                m.areas.insert(move key, move area)
+            }
+            .Anchor { file, id, rect } => m.anchor = .Some(("$file/$id", rect))
+            .Pick { file, id, event } => m.pick(file, id, event.clone(), mut cmds)
         }
     }
+}
+
+priv fn alerts(m: Model, mut v: ui.View<Msg>, t: hero.theme.Theme) {
+    if !m.problem.is_empty() { hero.alert(mut v, "problem", t, hero.Alert { title: "Not saved", description: m.problem.clone(), color: .Danger }, .None) }
+    if !m.loaded.readable {
+        let spec = hero.Alert { title: "Popzlip cannot read extensions.json", description: "No extension is on until the file is fixed or deleted. Popzlip never writes over it.", color: .Danger }
+        hero.alert(mut v, "unreadable", t, spec, .None)
+    }
+    match m.access {
+        .Waiting => {
+            let spec = hero.Alert { title: "Popzlip has no Accessibility access", description: "It needs this to see the text you select.", color: .Warning }
+            let open = hero.Button { size: .Sm, variant: .Secondary }
+            if v.width() >= 500.0 {
+                hero.alert_with_action(mut v, "access", t, spec, .None) { mut v => hero.button(mut v, "open", "Open System Settings", t, open, .OpenAccess) }
+                return
+            }
+            hero.alert(mut v, "access", t, spec, .None)
+            v.row("actions", ui.Box { justify: .End }) { mut v => hero.button(mut v, "open", "Open System Settings", t, open, .OpenAccess) }
+        }
+        .Stopped => hero.alert(mut v, "stopped", t, hero.Alert { title: "Popzlip is not running", description: "Open Popzlip to get the popup." }, .None)
+        .Listening => hero.alert(mut v, "listening", t, hero.Alert { title: "Popzlip has Accessibility access", color: .Success }, .None)
+    }
+}
+
+priv fn words<Msg>(mut v: ui.View<Msg>, key: str, value: str, t: hero.theme.Theme) {
+    hero.text(mut v, key, value, t, hero.Text { face: ui.FACE_MEDIUM, width: .Fill })
+}
+
+priv fn card(m: Model, mut v: ui.View<Msg>, t: hero.theme.Theme, e: popzlip.Extension) {
+    hero.card(mut v, e.file, t, hero.Card {}) { mut v =>
+        v.row("header", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+            v.col("name", ui.Box {}) { mut v =>
+                hero.text(mut v, "text", e.name, t, hero.Text { size: t.font_md, face: ui.FACE_MEDIUM, width: .Fill })
+                v.describe_heading()
+            }
+            if runs(e) {
+                let on = e.on && m.loaded.readable
+                let spec = hero.Choice { compact: true, disabled: !m.loaded.readable }
+                v.row("on", ui.Box { w: .Fixed(40.0) }) { mut v => hero.switch(mut v, "switch", e.name, on, t, spec, .Switch { file: e.file.clone(), on: !on }) }
+            }
+        }
+        let whys: Vec<str> = []
+        for o in e.offers {
+            if o.how is .Cannot { why } {
+                let line = if runs(e) { "${o.title} cannot run: $why" } else { "Cannot run: $why" }
+                if !whys.contains(line) { whys.push(move line) }
+            }
+        }
+        for i in 0..whys.len() { v.col_ix(i, ui.Box {}) { mut v => hero.description(mut v, "why", whys[i], t) } }
+        if !e.fields.is_empty() {
+            v.col("options", ui.Box { gap: 14.0 }) { mut v =>
+                for i in 0..e.fields.len() { v.col_ix(i, ui.Box { gap: 6.0 }) { mut v => option(m, mut v, t, e.file, e.fields[i]) } }
+            }
+        }
+    }
+}
+
+priv fn option(m: Model, mut v: ui.View<Msg>, t: hero.theme.Theme, file: str, f: popzlip.Field) {
+    let off = !m.loaded.readable
+    let key = "$file/${f.id}"
+    match f.control {
+        .Heading => {
+            hero.heading(mut v, "heading", f.label, t, .H6)
+        }
+        .Switch => {
+            v.row("switch", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+                v.col("label", ui.Box {}) { mut v => words(mut v, "text", f.label, t) }
+                let on = f.value == "1"
+                v.row("on", ui.Box { w: .Fixed(40.0) }) { mut v =>
+                    hero.switch(mut v, "switch", f.label, on, t, hero.Choice { compact: true, disabled: off }, .Edit { file: file.clone(), id: f.id.clone(), value: if on { "0" } else { "1" } })
+                }
+            }
+        }
+        .Line => {
+            words(mut v, "label", f.label, t)
+            hero.input(mut v, "input", f.label, f.value, t, hero.Input { disabled: off }) { move value => .Edit { file: file.clone(), id: f.id.clone(), value: move value } }
+        }
+        .Lines => {
+            words(mut v, "label", f.label, t)
+            if m.areas.get_view(key) is .Some(area) {
+                hero.text_area(mut v, "area", f.label, area, 88.0, t, hero.Input { disabled: off }) { move change => .Area { file: file.clone(), id: f.id.clone(), change: move change } }
+            }
+        }
+        .Pick => {
+            words(mut v, "label", f.label, t)
+            let width = hero.available_width(mut v)
+            let shown = m.picker(file, f)
+            let last = m.anchor.clone()
+            v.col("select", ui.Box {}) { mut v =>
+                hero.select(mut v, "picker", f.label, shown, t, hero.Picker { width, disabled: off }) { move event => .Pick { file: file.clone(), id: f.id.clone(), event: move event } }
+            }
+            v.on_input { move e =>
+                if e.kind is .Move { .. } | .Focus && last != .Some((key.clone(), e.rect)) { return .Send(.Anchor { file: file.clone(), id: f.id.clone(), rect: e.rect }) }
+                .Pass
+            }
+            v.describe(0, f.label)
+            if m.owns(file, f) {
+                hero.input(mut v, "own", "Your own value", f.value, t, hero.Input { disabled: off }) { move value => .Own { file: file.clone(), id: f.id.clone(), value: move value } }
+            }
+        }
+        .Secret => {
+            words(mut v, "label", f.label, t)
+            hero.input(mut v, "secret", f.label, "", t, hero.Input { disabled: true }) { move _value => .Tick }
+        }
+    }
+    if !f.detail.is_empty() { hero.description(mut v, "detail", f.detail, t) }
+    if f.control == .Secret { hero.description(mut v, "unsupported", "Popzlip does not support secret options, so scripts get an empty value.", t) }
 }
