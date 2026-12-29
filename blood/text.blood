@@ -16,9 +16,9 @@ pub fn trimmed(text: str) -> view str {
 }
 
 /// Length as JavaScript counts it.
-pub fn utf16_len(text: str) -> u64 {
+@overflow(wrap) @inline(never) pub fn utf16_len(text: str) -> u64 {
     let n: u64 = 0
-    for i in 0..text.len() { if (text.byte(i) & 0xC0) != 0x80 { n += if text.byte(i) >= 0xF0 { 2 } else { 1 } } }
+    for i in 0..text.len() { n += if (text.byte(i) & 0xC0) == 0x80 { 0 } else if text.byte(i) >= 0xF0 { 2 } else { 1 } }
     n
 }
 

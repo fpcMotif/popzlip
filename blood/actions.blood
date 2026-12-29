@@ -5,7 +5,16 @@ namespace popzlip
     Terminal, Append, Notes, Drafts, Claude
 }
 
-@derive(Eq, Show) pub struct Action { pub kind: Kind, pub label: str }
+@derive(Copy, Show) pub struct Action { pub kind: Kind, priv value: f64 = 0.0, priv words: u64 = 0, priv bytes: u64 = 0 }
+
+pub fn Action.label(a: Action) -> str {
+    match a.kind {
+        .Copy => "Copy", .Cut => "Cut", .Terminal => ">_", .Append => "+", .Notes => "Notes", .Drafts => "Drafts"
+        .Claude => "Claude", .Search => "Search", .Upper => "UPPER", .Lower => "lower", .Title => "Title", .Bold => "**B**", .Code => "`code`"
+        .OpenUrl => "Open Link", .Email => "Email", .Dictionary => "Define", .Paste => "Paste"
+        .Calculate => result_text(a.value), .WordCount => count_text(a.words, a.bytes)
+    }
+}
 
 /// The name that scriptc uses for the kind, in JSON and in MCP calls.
 pub fn Kind.name(k: Kind) -> str {
@@ -113,11 +122,11 @@ priv fn digits_before(mut out: [u8; 48], end: u64, value: u64) -> u64 {
 
 priv fn text_from(out: [u8; 48], at: u64) -> str { std.text.from_utf8_slice(out[at..48]) ?? "" }
 
-priv fn word_count(text: str) -> str {
+@inline(never) priv fn count_text(words: u64, bytes: u64) -> str {
     let out: [u8; 48] = ['c'; 48]
-    let at = digits_before(mut out, 47, text.len()) - 3
+    let at = digits_before(mut out, 47, bytes) - 3
     for k in 0..3 { out[at + k] = "w, ".byte(k) }
-    at = digits_before(mut out, at, count_words(text))
+    at = digits_before(mut out, at, words)
     text_from(out, at)
 }
 
@@ -128,17 +137,17 @@ pub fn actions_for(text: str, can_paste: bool, wanted: Vec<Kind>) -> Vec<Action>
     let out: Vec<Action> = Vec.with_capacity(wanted.len())
     for kind in wanted {
         if t.is_empty() && kind != .Paste { continue }
-        let label: str = match kind {
-            .Copy => "Copy", .Cut => "Cut", .Terminal => ">_", .Append => "+", .Notes => "Notes", .Drafts => "Drafts"
-            .Claude => "Claude", .Search => "Search", .Upper => "UPPER", .Lower => "lower", .Title => "Title", .Bold => "**B**", .Code => "`code`"
-            .OpenUrl => if is_link(t, mut gap) { "Open Link" } else { continue }
-            .Email => if is_address(t, mut gap) { "Email" } else { continue }
-            .Calculate => if evaluate(t) is .Some(value) { result_text(value) } else { continue }
-            .Dictionary => if !spaced(t, mut gap) && utf16_at_most(t, 30) { "Define" } else { continue }
-            .WordCount => word_count(t)
-            .Paste => if can_paste { "Paste" } else { continue }
+        let act = Action { kind }
+        let fits = match kind {
+            .OpenUrl => is_link(t, mut gap)
+            .Email => is_address(t, mut gap)
+            .Calculate => if evaluate(t) is .Some(value) { act.value = value; true } else { false }
+            .Dictionary => !spaced(t, mut gap) && utf16_at_most(t, 30)
+            .WordCount => { act.words = count_words(t); act.bytes = t.len(); true }
+            .Paste => can_paste
+            _ => true
         }
-        out.push(Action { kind, label })
+        if fits { out.push(act) }
     }
     out
 }

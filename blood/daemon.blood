@@ -43,7 +43,7 @@ priv enum Button { Own { act: Action }, Extra { extension: u64, offer: u64, choi
 
 priv fn Daemon.label(d: Daemon, b: Button) -> str {
     match b {
-        .Own { act } => act.label.clone()
+        .Own { act } => act.label()
         .Extra { extension, offer, .. } => short(d.extensions[extension].offers[offer].title)
         .Result { text, .. } => if trimmed(text).is_empty() { "No result" } else { short(text) }
         .Mark { ok } => if ok { "✓" } else { "✗" }
@@ -99,7 +99,7 @@ priv fn Daemon.dismiss(mut d: Daemon) needs { Mac } {
 
 /// The popup for a selection: popzlip's own buttons, then those of the extensions that apply.
 priv fn Daemon.present(mut d: Daemon, text: str, x: f64, y: f64) needs { Mac, Host } {
-    let buttons: Vec<Button> = [.Own { act: a.clone() } for a in actions_for(text, true, d.wanted)]
+    let buttons: Vec<Button> = [.Own { act: a } for a in actions_for(text, true, d.wanted)]
     if !d.extensions.is_empty() {
         let (app_id, app_name) = Host.app()
         let choice = Choice { text: text.clone(), full: text.clone(), app_id, app_name }

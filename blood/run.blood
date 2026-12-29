@@ -84,7 +84,7 @@ pub fn run(act: Action, text: str, c: Config) -> str needs { Desk } {
     match act.kind {
         .Copy | .Cut => { Desk.set_clipboard(text); "Copied to clipboard." }
         .Append => { Desk.set_clipboard(append_text(Desk.clipboard(), text)); "Appended to clipboard." }
-        .Calculate => put(act.label)
+        .Calculate => put(act.label())
         .Search => say(Desk.open(search_url(c.search_engine, text)), "Opened the search.", "Could not open the search.")
         .OpenUrl => {
             let target = trimmed(text).to_owned()
