@@ -5,6 +5,7 @@
 #include <notify.h>
 
 enum { PZB_TIMER = 10, PZB_CLICK = 11, PZB_SIMULATE = 12, PZB_TASK = 13, PZB_CHANGED = 14 };
+enum { PZB_WAITING = 1, PZB_LISTENING = 2 };
 
 typedef struct {
     double kind, x, y, detail;
@@ -57,11 +58,12 @@ void pzb_tell_changed(void) {
     @autoreleasepool { notify_post(pzb_channel("changed")); }
 }
 
+static int g_access = NOTIFY_TOKEN_INVALID;
+
 void pzb_report(int32_t access) {
-    static int token = NOTIFY_TOKEN_INVALID;
     @autoreleasepool {
-        if (token == NOTIFY_TOKEN_INVALID) notify_register_check(pzb_channel("access"), &token);
-        notify_set_state(token, (uint64_t)access);
+        if (g_access == NOTIFY_TOKEN_INVALID) notify_register_check(pzb_channel("access"), &g_access);
+        notify_set_state(g_access, (uint64_t)access);
     }
 }
 
@@ -72,6 +74,7 @@ int32_t pzb_reported(void) {
         if (notify_register_check(pzb_channel("access"), &token) != NOTIFY_STATUS_OK) return 0;
         notify_get_state(token, &access);
         notify_cancel(token);
+        notify_post(pzb_channel("ask"));
     }
     return (int32_t)access;
 }
@@ -117,13 +120,17 @@ void pzb_status_item(void) {
 }
 
 void pzb_listen(void) {
-    static int token = NOTIFY_TOKEN_INVALID;
+    static int changes = NOTIFY_TOKEN_INVALID, asks = NOTIFY_TOKEN_INVALID;
     pz_set_timer_handler(pzb_on_timer, NULL);
     pz_set_click_handler(pzb_on_click, NULL);
     pz_set_simulate_handler(pzb_on_simulate, NULL);
-    notify_register_dispatch(pzb_channel("changed"), &token, dispatch_get_main_queue(), ^(int changed) {
-        (void)changed;
+    notify_register_dispatch(pzb_channel("changed"), &changes, dispatch_get_main_queue(), ^(int token) {
+        (void)token;
         pzb_put(PZB_CHANGED, 0, 0, 0);
+    });
+    notify_register_dispatch(pzb_channel("ask"), &asks, dispatch_get_main_queue(), ^(int token) {
+        (void)token;
+        if (g_access != NOTIFY_TOKEN_INVALID) pzb_report(AXIsProcessTrusted() ? PZB_LISTENING : PZB_WAITING);
     });
 }
 
