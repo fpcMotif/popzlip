@@ -47,7 +47,7 @@ void pz_app_init(void) {
 }
 void pzb_listen(void) {}
 bool pzb_watch(void) { LOG("watch"); return true; }
-void pz_status_item_create(void) {}
+void pzb_status_item(void) {}
 void pz_settings_show(void) { LOG("settings"); }
 bool pzb_open_settings(void) { LOG("open settings"); return getenv("POPZLIP_FAKE") != NULL; }
 bool pz_open_accessibility_settings(void) { return true; }

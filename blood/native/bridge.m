@@ -96,6 +96,14 @@ bool pzb_open_settings(void) {
     return dispatch_semaphore_wait(ended, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC)) == 0 && opened;
 }
 
+void pzb_status_item(void) {
+    static PZSettingsTarget *menu = nil;
+    PZSettingsTarget *window = g_settings_target;
+    g_settings_target = menu = [[PZSettingsTarget alloc] init];
+    pz_status_item_create();
+    if (window) g_settings_target = window;
+}
+
 void pzb_listen(void) {
     static int token = NOTIFY_TOKEN_INVALID;
     pz_set_timer_handler(pzb_on_timer, NULL);

@@ -6,7 +6,7 @@ pub extern service Mac {
     fn next_event(@ptr mut out: [f64]) -> () = "pzb_next_event"
     fn listen() -> () = "pzb_listen"
     fn watch() -> bool = "pzb_watch"
-    fn status_item() -> () = "pz_status_item_create"
+    fn status_item() -> () = "pzb_status_item"
     fn settings() -> () = "pz_settings_show"
     fn accessibility_settings() -> bool = "pz_open_accessibility_settings"
     fn trusted() -> bool = "pz_is_trusted"
