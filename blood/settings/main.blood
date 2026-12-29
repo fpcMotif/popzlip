@@ -47,6 +47,7 @@ priv fn Model.settle(mut m: Model, mut r: ui.app.Runner<ui.app.Main, Msg>) needs
         let todo = std.mem.take(mut m.todo)
         for t in todo { m.carry_out(t, mut r) }
         r.invalidate(ui.app.MAIN)
+        r.wake_now()
     }
     if m.stale { m.reload(read()); popzlip.Mac.tell_changed(); r.invalidate(ui.app.MAIN) }
 }
@@ -82,7 +83,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs } {
                 moved = m.follow(mut slot.session.scene)
                 r.restore_slot(ix, move slot)
             }
-            if moved { r.invalidate(ui.app.MAIN) }
+            if moved { r.invalidate(ui.app.MAIN); r.wake_now() }
         }
         m.settle(mut r)
     }

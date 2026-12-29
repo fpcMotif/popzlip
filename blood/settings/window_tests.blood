@@ -264,16 +264,51 @@ test "a config.json that cannot be read turns the theme tabs off" {
     assert done(mut h).is_empty()
 }
 
-test "a page scrolled down goes to its top when extensions.json cannot be read any more" {
-    let h = open(Model.new(loaded(), .Listening), 400.0)
-    wheel(mut h, 300.0)
-    let l = loaded()
-    l.readable = false
-    h.model.reload(move l)
+test "a page scrolled down goes to its top when extensions.json cannot be read any more, also while a menu is open" {
+    for menu in [false, true] {
+        let h = open(Model.new(loaded(), .Listening), 400.0)
+        wheel(mut h, 300.0)
+        if menu { click(mut h, trigger(4)) }
+        assert h.model.menu.is_some() == menu
+        let l = loaded()
+        l.readable = false
+        h.model.reload(move l)
+        assert h.model.follow(mut h.scene)
+        h.redraw()
+        rest(mut h)
+        let at = h.find("root/window/list/scroll/content/unreadable") ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+        assert at.y == BAR + FADE
+    }
+}
+
+test "every select still opens after the file of an extension got a new name while its menu was open" {
+    let h = open(Model.new(loaded(), .Listening))
+    click(mut h, trigger(4))
+    h.model.reload(Loaded { extensions: [one("renamed", EVERY)], readable: true, folder: "/x/extensions", theme: "dark" })
     h.redraw()
     rest(mut h)
-    let at = h.find("root/window/list/scroll/content/unreadable") ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
-    assert at.y == BAR + FADE
+    assert h.model.menu.is_none()
+    click(mut h, "root/window/list/scroll/content/renamed/options/#5/picker/field/control/action")
+    assert h.find("$ROWS/#1").is_some()
+}
+
+test "the keys of a long menu still work after the wheel moved the chosen row out of view" {
+    let many = one("many", "name: Many\nurl: https://example.com/?q=***\noptions:\n  - identifier: tongue\n    type: multiple\n    label: Tongue\n    values: [aa, bb, cc, dd, ee, ff, gg, hh, ii, jj, kk, ll]\n")
+    let h = open(Model.new(Loaded { extensions: [move many], readable: true, folder: "/x", theme: "dark" }, .Listening))
+    let tries: Vec<(Vec<ui.KeyIn>, Vec<str>)> = [([.Enter], []), ([.Down, .Down, .Enter], ["many tongue=bb"]), ([.Up, .Enter], ["many tongue=ll"])]
+    for (keys, saved) in tries {
+        click(mut h, "root/window/list/scroll/content/many/options/#0/picker/field/control/action")
+        let .Some(list) = h.find(ROWS) else { assert false
+            return }
+        for dy in [-400.0f32, 210.0] {
+            h.input(.Wheel { x: list.x + 20.0, y: list.y + 60.0, dy, dx: 0.0, phase: .None, momentum_phase: .None, precise: true })
+            rest(mut h)
+        }
+        assert !h.scene.focus_visible()
+        for key in keys { press(mut h, key) }
+        assert done(mut h) == saved
+        assert h.model.menu.is_none()
+    }
 }
 
 test "a reload with the same data keeps the open menu, the cursor and the scroll" {

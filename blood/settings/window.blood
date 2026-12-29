@@ -57,11 +57,11 @@ pub fn Model.new(move loaded: Loaded, access: popzlip.Access) -> Model {
 }
 
 pub fn Model.reload(mut m: Model, move loaded: Loaded) {
-    let was = [e.fields.clone() for e in m.loaded.extensions]
+    let was = [(e.file.clone(), e.fields.clone()) for e in m.loaded.extensions]
     m.top = m.loaded.readable && !loaded.readable || m.loaded.themable && !loaded.themable
     m.loaded = loaded
     m.stale = false
-    if !m.loaded.readable || was != [e.fields.clone() for e in m.loaded.extensions] { m.menu = .None; m.at = .None; m.opening = .None; m.quiet = ui.Id.none() }
+    if !m.loaded.readable || was != [(e.file.clone(), e.fields.clone()) for e in m.loaded.extensions] { m.menu = .None; m.at = .None; m.opening = .None; m.quiet = ui.Id.none() }
     m.keep_areas()
 }
 
@@ -165,7 +165,7 @@ priv fn Model.pick(mut m: Model, file: str, id: str, move event: hero.PickerEven
     if event is .Open { trigger, first, .. } && m.menu.is_none() {
         if m.at.is_none() { m.opening = .Some(.Pick { file: file.clone(), id: id.clone(), event: move event }); return }
         let active = m.chosen(file, f) ?? 0
-        let row = ui.Id.root().child("root").child("menu").child("place").child("panel").child("menu").child("rows").index(active)
+        let row = panel().child("menu").child("rows").index(active)
         m.quiet = if first.is_none() { row } else { ui.Id.none() }
         m.menu = .Some(Menu { file: file.clone(), id: id.clone(), state: m.picker(file, f) })
         event = .Open { trigger, first: if first.is_none() { first } else { row }, offset: std.num.max(active, 4u64).to_f32() * 40.0 - 160.0, active: .Some(active) }
@@ -207,7 +207,16 @@ priv fn Model.beside(m: Model, back: bool) -> ui.Id {
     m.stops[if back { n - 1 } else { 0 }]
 }
 
-priv fn in_view(r: ui.Rect, h: f32) -> bool { r.y >= BAR + FADE && r.y + r.h <= h - FADE }
+priv fn panel() -> ui.Id { ui.Id.root().child("root").child("menu").child("place").child("panel") }
+
+priv fn away(r: ui.Rect, h: f32) -> f32 {
+    if r.y >= BAR + FADE && r.y + r.h <= h - FADE { 0.0 } else { r.y + (r.h - h - BAR) * 0.5 }
+}
+
+priv fn Model.scroll(mut m: Model, mut w: ui.Scene<Msg>, dy: f32) -> bool {
+    if dy != 0.0 { w.input(mut m, .Wheel { x: 4.0, y: w.vp().h * 0.5, dy, precise: true }) }
+    dy != 0.0
+}
 
 pub fn Model.follow(mut m: Model, mut w: ui.Scene<Msg>) -> bool {
     let opening = std.mem.take(mut m.opening)
@@ -217,11 +226,14 @@ pub fn Model.follow(mut m: Model, mut w: ui.Scene<Msg>) -> bool {
         return true
     }
     let h = w.vp().h
+    if m.menu.is_some() && m.quiet.is_none() && w.focused().is_none() && w.rect_of(panel()).is_some() {
+        m.quiet = ui.Id.root().child("root").child("menu").child("field").child("control").child("action")
+    }
     if w.control(m.quiet).is_some() {
         let id = std.mem.replace(mut m.quiet, ui.Id.none())
         ui.dispatch(mut w, mut m, .Reach { id })
         w.eph.pointer_focus = true
-    } else if m.menu.is_none() && !(w.rect_of(m.quiet) is .Some(r) && in_view(r, h)) { m.quiet = ui.Id.none() }
+    } else if m.menu.is_none() && !(w.rect_of(m.quiet) is .Some(r) && away(r, h) == 0.0) { m.quiet = ui.Id.none() }
     if m.menu is .Some(menu) {
         let at = w.rect_of(menu.state.overlay.trigger)
         if at == m.at { return false }
@@ -229,9 +241,10 @@ pub fn Model.follow(mut m: Model, mut w: ui.Scene<Msg>) -> bool {
         return true
     }
     m.stops = stops(w)
-    if std.mem.take(mut m.top) {
-        w.input(mut m, .Wheel { x: 4.0, y: h * 0.5, dy: -1.0e6, precise: true })
-        return true
+    if m.top {
+        if w.rect_of(panel()).is_some() { return true }
+        m.top = false
+        return m.scroll(mut w, -1.0e6)
     }
     if !std.mem.take(mut m.step) {
         if !w.focused().is_none() { m.here = w.focused() }
@@ -239,7 +252,7 @@ pub fn Model.follow(mut m: Model, mut w: ui.Scene<Msg>) -> bool {
     }
     let id = m.here
     let .Some(r) = w.rect_of(id) else { return false }
-    if !in_view(r, h) { w.input(mut m, .Wheel { x: 4.0, y: h * 0.5, dy: r.y + (r.h - h - BAR) * 0.5, precise: true }) }
+    let _ = m.scroll(mut w, away(r, h))
     ui.dispatch(mut w, mut m, .Reach { id })
     true
 }
