@@ -1,11 +1,23 @@
 namespace settings
 
 pub fn look(name: str) -> hero.theme.Theme {
-    match name {
-        "light" => hero.theme.Theme.light()
-        "blood" => hero.theme.Theme.skin(.Dark, .BloodRed)
-        _ => hero.theme.Theme.dark()
-    }
+    match name { "light" => hero.theme.Theme.light(), "blood" => blood(), _ => hero.theme.Theme.dark() }
+}
+
+priv fn rgba(hex: u32) -> Option<hero.core.RgbaColor> { .Some(hero.core.rgba32(hex)) }
+
+priv fn blood() -> hero.theme.Theme {
+    hero.theme.ThemeDocument {
+        appearance: .Dark, vibrant: true
+        background: rgba(0x0b0809ff), foreground: rgba(0xf4eae4ff), muted: rgba(0xc9c0bcff)
+        surface: rgba(0x1a1416ff), surface_secondary: rgba(0x2a2123ff), surface_tertiary: rgba(0x332a2cff), overlay: rgba(0x231b1dff)
+        segment: rgba(0x513339ff), fill: rgba(0xf4eae40f), fill_hover: rgba(0xf4eae41a)
+        default: rgba(0x3b3032ff), default_hover: rgba(0x401c24ff), accent: rgba(0xd8152dff), accent_hover: rgba(0xe41f36ff)
+        success: rgba(0x7fc78aff), warning: rgba(0xf2c14eff), danger: rgba(0xff7236ff)
+        field: rgba(0x0b0809ff), field_placeholder: rgba(0xaba39fff), field_border: rgba(0x392c2eff), field_border_width: .Some(1.0)
+        border: rgba(0x726065ff), separator: rgba(0x392c2eff), focus: rgba(0xf4eae4ff)
+        radius: .Some(4.0), field_radius: .Some(8.0)
+    }.resolve()
 }
 
 pub fn dress(mut _sh: ui.Window) -> bool needs { ui.WindowHost } { false }

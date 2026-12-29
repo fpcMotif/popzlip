@@ -1,0 +1,37 @@
+namespace settings
+
+priv fn over(c: hero.core.RgbaColor, ground: hero.core.RgbaColor) -> hero.core.RgbaColor {
+    let b = hero.for_blend(c, ground)
+    hero.core.mix(ground, hero.core.with_alpha(b, 1.0), b.a)
+}
+
+test "dark and light are the library's own" {
+    assert look("dark") == hero.theme.Theme.dark() && look("") == hero.theme.Theme.dark()
+    assert look("light") == hero.theme.Theme.light()
+}
+
+test "every text in the Blood theme is readable" {
+    let t = look("blood")
+    let tint = t.soft_foreground(.Accent)
+    let pairs: Vec<(str, hero.core.RgbaColor, hero.core.RgbaColor)> = [
+        ("page", t.foreground, t.background), ("card", t.surface_foreground, t.surface), ("menu", t.foreground, t.overlay), ("tab", t.segment_foreground, t.segment)
+        ("quiet", t.muted, t.background), ("quiet card", t.muted, t.surface), ("quiet menu", t.muted, t.default), ("quiet tab", t.muted, over(t.fill, t.background))
+        ("field", t.field_foreground, t.field), ("field hovered", t.field_foreground, t.field_hover())
+        ("hint", t.field_placeholder, t.field), ("hint hovered", t.field_placeholder, t.field_hover())
+        ("picked", tint, over(t.soft(.Accent, true), t.overlay)), ("error", t.danger, t.surface), ("error on page", t.danger, t.background)
+    ]
+    for (state, ground) in [("", t.default), (" hovered", t.hover(.Default)), (" pressed", t.pressed(.Default))] {
+        pairs.push(("button$state", t.default_foreground, ground))
+        pairs.push(("red text button$state", tint, ground))
+    }
+    for role in [hero.core.Color.Accent, .Success, .Warning, .Danger] {
+        let c = t.role(role)
+        let soft = t.soft_foreground(role)
+        pairs.push(("$role", c.foreground, c.color))
+        pairs.push(("$role hovered", c.foreground, t.hover(role)))
+        pairs.push(("$role pressed", c.foreground, t.pressed(role)))
+        pairs.push(("$role title", soft, t.surface))
+        pairs.push(("$role chip", soft, over(t.soft(role, false), t.surface)))
+    }
+    assert [name.clone() for (name, ink, ground) in pairs if hero.core.contrast(ink, ground) < 4.5] == []
+}
