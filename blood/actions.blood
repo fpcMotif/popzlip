@@ -31,15 +31,22 @@ pub fn kinds(ids: Vec<str>) -> Vec<Kind> {
     out
 }
 
-priv fn spaced(text: str) -> bool { std.bytes.find_byte(text, 0, text.len(), ' ') < text.len() }
+pub fn is_url(text: str) -> bool { let gap: Option<bool> = .None; is_link(trimmed(text), mut gap) }
 
-pub fn is_url(text: str) -> bool {
-    let t: view str = trimmed(text)
+pub fn is_email(text: str) -> bool { let gap: Option<bool> = .None; is_address(trimmed(text), mut gap) }
+
+priv fn spaced(t: str, mut gap: Option<bool>) -> bool {
+    let yes = gap ?? (std.bytes.find_byte(t, 0, t.len(), ' ') < t.len())
+    gap = .Some(yes)
+    yes
+}
+
+priv fn is_link(t: str, mut gap: Option<bool>) -> bool {
     if t.starts_with("http://") || t.starts_with("https://") || t.starts_with("www.") || t.starts_with("ftp://") { return true }
-    if spaced(t) { return false }
+    if spaced(t, mut gap) { return false }
     let n = t.len()
     let dot = std.bytes.find_byte(t, 0, n, '.')
-    if dot == 0 || dot == n || utf16_at_most(t[dot..n], 2) { return false }
+    if dot == 0 { return false }
     while dot < n {
         let rest: view str = t[dot + 1..n]
         if rest.starts_with("co") || rest.starts_with("org") || rest.starts_with("net") || rest.starts_with("io") || rest.starts_with("dev") || rest.starts_with("ai")
@@ -49,12 +56,11 @@ pub fn is_url(text: str) -> bool {
     false
 }
 
-pub fn is_email(text: str) -> bool {
-    let t: view str = trimmed(text)
-    if spaced(t) { return false }
+priv fn is_address(t: str, mut gap: Option<bool>) -> bool {
+    if spaced(t, mut gap) { return false }
     let n = t.len()
     let at = std.bytes.find_byte(t, 0, n, '@')
-    if at == 0 || at == n || utf16_at_most(t[at..n], 3) { return false }
+    if at == 0 || at == n { return false }
     let dot = std.bytes.find_byte(t, at + 1, n, '.')
     dot > at + 1 && dot + 1 < n
 }
@@ -120,16 +126,17 @@ priv fn word_count(text: str) -> str {
 /// The actions for a selection. `wanted` limits the work to those ids; empty means all of them.
 pub fn actions_for(text: str, can_paste: bool, wanted: Vec<Kind>) -> Vec<Action> {
     let t: view str = trimmed(text)
+    let gap: Option<bool> = .None
     let out: Vec<Action> = Vec.with_capacity(wanted.len())
     for kind in wanted {
         if t.is_empty() && kind != .Paste { continue }
         let label: str = match kind {
             .Copy => "Copy", .Cut => "Cut", .Terminal => ">_", .Append => "+", .Notes => "Notes", .Drafts => "Drafts"
             .Claude => "Claude", .Search => "Search", .Upper => "UPPER", .Lower => "lower", .Title => "Title", .Bold => "**B**", .Code => "`code`"
-            .OpenUrl => if is_url(t) { "Open Link" } else { continue }
-            .Email => if is_email(t) { "Email" } else { continue }
+            .OpenUrl => if is_link(t, mut gap) { "Open Link" } else { continue }
+            .Email => if is_address(t, mut gap) { "Email" } else { continue }
             .Calculate => if evaluate(t) is .Some(value) { result_text(value) } else { continue }
-            .Dictionary => if !spaced(t) && utf16_at_most(t, 30) { "Define" } else { continue }
+            .Dictionary => if !spaced(t, mut gap) && utf16_at_most(t, 30) { "Define" } else { continue }
             .WordCount => word_count(t)
             .Paste => if can_paste { "Paste" } else { continue }
         }
