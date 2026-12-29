@@ -24,3 +24,8 @@ down 100 500
 up 100 500 2
 click 0
 wait 100
+down 100 500
+up 100 500 2
+scroll
+wait 100
+click 0

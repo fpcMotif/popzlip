@@ -14,6 +14,8 @@ echo "The popup came at once and stayed closed when tests/look.expected says so.
 rm -rf build/changes && mkdir -p build/changes/popzlip && cp -R tests/config/popzlip/extensions build/changes/popzlip/
 diff tests/changes.expected <(SHELL=/bin/bash XDG_CONFIG_HOME=$PWD/build/changes POPZLIP_FAKE=tests/changes.txt build/popzlip --trace 2>&1 | sed "s|$PWD/||")
 echo "Changed settings were used when tests/changes.expected says."
+[ "$(XDG_CONFIG_HOME=$PWD/build/changes/new build/popzlip config set theme blood 2>&1 >/dev/null)" = "mac: tell changed" ]
+echo "A setting changed by a command reached the running app."
 [ "$(POPZLIP_FAKE=/dev/null build/popzlip settings 2>&1)" = "mac: open settings" ]
 [ "$(build/popzlip settings 2>&1 || echo "exit $?")" = "mac: open settings
 Could not open Popzlip Settings. Run the popzlip that is inside PopzlipBlood.app.

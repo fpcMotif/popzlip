@@ -30,16 +30,17 @@ priv fn complain(text: str) -> u8 needs { std.sys.Stdio } { std.sys.Stdio.eprint
 
 priv fn word(args: Vec<str>, i: u64) -> str { args.get(i) ?? "" }
 
-priv fn set_config(path: str, name: str, value: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn set_config(path: str, name: str, value: str) -> u8 needs { Mac, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let .Some(key) = Key.of(name) else { return complain("Unknown setting: $name") }
     let c = load(path) ?? return complain("Cannot read $path. Fix or delete it, then set $name again.")
     c.set(key, value)
     save(path, c)?
+    Mac.tell_changed()
     out("Set $name = $value")?
     0
 }
 
-priv fn config_command(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn config_command(args: Vec<str>) -> u8 needs { Mac, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let path = config_path()
     if word(args, 1) == "set" {
         if args.len() < 4 { return complain("Usage: popzlip config set <key> <value>") }
@@ -104,7 +105,7 @@ priv fn parse(args: Vec<str>) -> Parsed fails { BadFlag } {
             "--simulate" | "-s" => { i += 1; p.options.simulate = word(args, i) }
             "--exit-after" => { i += 1; p.options.exit_after = number(args, i)? }
             "--press" => { i += 1; p.options.press = .Some(number(args, i)?.to_i32()) }
-            "--grab-delay" => { i += 1; p.options.grab_delay = number(args, i)? }
+            "--grab-delay" => { i += 1; p.options.grab_delay = .Some(number(args, i)?) }
             _ => if arg.starts_with("--simulate=") { p.options.simulate = arg[11..arg.len()].clone() } else { p.rest.push(arg) }
         }
         i += 1

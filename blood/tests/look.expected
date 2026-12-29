@@ -44,3 +44,12 @@ mac: button 3 Claude x=168 w=70
 mac: show
 mac: hide
 mac: clipboard = fourth
+mac: frame 12 462 241 30
+mac: button 0 + x=3 w=30
+mac: button 1 Notes x=34 w=62
+mac: button 2 Drafts x=97 w=70
+mac: button 3 Claude x=168 w=70
+mac: show
+mac: hide
+mac: clipboard = fourth
+fourth

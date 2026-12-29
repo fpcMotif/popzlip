@@ -52,8 +52,11 @@ pub fn Session.on(mut s: Session, input: Input) -> Outcome {
                 }
             }
         }
-        .Scroll => out.dismiss = s.is_shown()
-        .Key { code } => out.dismiss = code == ESCAPE && s.is_shown()
+        .Scroll => out.dismiss = s.is_shown() && s.grab.is_none()
+        .Key { code } => if code == ESCAPE && s.is_shown() {
+            out.dismiss = true
+            s.grab = .None
+        }
     }
     out
 }
@@ -71,10 +74,7 @@ pub fn Session.show(mut s: Session, frame: Rect) -> i32 {
     s.turn
 }
 
-pub fn Session.hide(mut s: Session) {
-    s.popup = .Hidden
-    s.grab = .None
-}
+pub fn Session.hide(mut s: Session) { s.popup = .Hidden }
 
 pub fn Session.take_change(mut s: Session) -> bool {
     let now = s.changed && !s.is_shown()

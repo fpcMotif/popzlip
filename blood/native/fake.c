@@ -88,7 +88,7 @@ void pzb_panel_glass(double radius) { (void)radius; }
 void pzb_panel_look(bool dark, double r, double g, double b, double a) { if (g_looks++) LOG("look %s tint %g %g %g %g", dark ? "dark" : "light", r, g, b, a); }
 void pzb_report(int32_t access) { g_access = access; }
 int32_t pzb_reported(void) { return g_access; }
-void pzb_tell_changed(void) {}
+void pzb_tell_changed(void) { LOG("tell changed"); }
 void pz_panel_clear(void) { g_buttons = 0; g_face[0] = 0; }
 void pz_panel_add_button(int32_t id, const uint8_t *text, size_t len, double x, double y, double w, double h, double size) {
     (void)y; (void)h; (void)size;

@@ -30,3 +30,12 @@ save extensions.json {}
 save config.json {
 changed
 simulate
+key 53
+save extensions.json {
+save config.json {"popup_actions":"calculate"}
+changed
+ax 1 + 2
+down 100 500
+up 100 500 2
+ax words
+wait 100

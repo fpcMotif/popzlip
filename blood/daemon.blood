@@ -6,10 +6,11 @@ pub struct Options {
     pub trace: bool = false
     pub exit_after: f64 = 0.0
     pub press: Option<i32> = .None
-    pub grab_delay: f64 = 45.0
+    pub grab_delay: Option<f64> = .None
 }
 
 const PRESS_DELAY: f64 = 300.0
+const GRAB_DELAY: f64 = 45.0
 const UNWATCHED_DISMISS: f64 = 8000.0
 const RETRY: f64 = 1000.0
 const MARK_MS: f64 = 1200.0
@@ -157,6 +158,7 @@ priv fn Daemon.press(mut d: Daemon, index: u64) needs { Mac, Host, Front, Desk, 
     let button = d.shown.buttons[index].clone()
     // An extension may press keys, so the popup goes first and the app in front gets them.
     d.dismiss()
+    d.session.grab = .None
     match button {
         .Own { act } => d.trace("${act.kind.id()}: ${run(act, d.shown.text, d.config)}")
         .Extra { extension, offer, choice } => {
@@ -216,7 +218,10 @@ priv fn Daemon.grab(mut d: Daemon) needs { Mac, Host, Front, Desk, std.sys.Stdio
     if text.is_empty() {
         if !seen.is_empty() { d.dismiss() }
         d.trace("grab ${std.text.fmt_f64_fixed(Mac.now() - from, 2)} ms: no selected text")
-    } else if text != seen { d.offer(text, from) }
+    } else if text != seen {
+        d.offer(text, from)
+        if !seen.is_empty() && d.shown.text == seen { d.dismiss() }
+    }
 }
 
 priv fn Daemon.offer(mut d: Daemon, text: str, from: f64) needs { Mac, Host, std.sys.Stdio } {
@@ -242,8 +247,8 @@ priv fn Daemon.handle(mut d: Daemon, event: Event) -> bool needs { Mac, Host, Fr
             if out.grab is .Some(turn) && input is .Up { x, y, .. } {
                 d.at = (x, y)
                 d.released_at = Mac.now()
-                Mac.schedule(d.options.grab_delay, Timer.Grab { turn }.id())
-                d.look()
+                Mac.schedule(d.options.grab_delay ?? GRAB_DELAY, Timer.Grab { turn }.id())
+                if d.options.grab_delay.is_none() { d.look() }
             }
         }
         .Timer { timer } => match timer {
