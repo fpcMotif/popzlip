@@ -1,6 +1,6 @@
 #!/bin/bash
 # Tests and builds popzlip in Blood on this Mac, and shows its popup for a moment. It writes only inside this folder.
-# The one button it clicks runs a test extension that only compares two words. It never touches the clipboard. The settings window may flash, because this new app has no access yet.
+# The one button it clicks runs a test extension that only compares two words. It never touches the clipboard. The window that asks for Accessibility access may flash, because this new app has no access yet.
 set -euo pipefail
 cd "$(dirname "$0")"
 mkdir -p build
@@ -50,11 +50,12 @@ P
 info popzlip com.fpc.popzlip.blood "Popzlip Blood" "<key>NSAppleEventsUsageDescription</key><string>Popzlip Blood saves the text you select to Notes and Drafts.</string>
 " > "$app/Contents/Info.plist"
 info settings com.fpc.popzlip.blood.settings "Popzlip Settings" > "$window/Contents/Info.plist"
-cp -R licenses "$window/Contents/Resources/"
+cp -R THIRD_PARTY.md licenses "$window/Contents/Resources/"
 codesign --force --sign - --requirements '=designated => identifier "com.fpc.popzlip.blood.settings"' "$window"
 codesign --force --sign - --requirements '=designated => identifier "com.fpc.popzlip.blood"' "$app"
 codesign --verify --deep --strict "$app"
 diff -r licenses "$window/Contents/Resources/licenses"
+diff THIRD_PARTY.md "$window/Contents/Resources/THIRD_PARTY.md"
 bin="$app/Contents/MacOS/popzlip"
 if otool -L "$bin" | grep -q Metal; then echo "The popup's program loads Metal, which only the settings window needs."; failed=1; fi
 
