@@ -127,7 +127,7 @@ fn replyToolsCall(allocator: std.mem.Allocator, writer: anytype, id: ?std.json.V
         const action_list = try actions.getActionsForSelection(allocator, sel);
         defer allocator.free(action_list);
 
-        var list_str: std.ArrayListUnmanaged(u8) = .empty;
+        var list_str: std.ArrayList(u8) = .empty;
         defer list_str.deinit(allocator);
 
         try list_str.appendSlice(allocator, "Available actions: ");
@@ -201,7 +201,7 @@ fn readFromPbPaste(allocator: std.mem.Allocator) ![]u8 {
     return try allocator.dupe(u8, "");
 }
 fn escapeForShell(allocator: std.mem.Allocator, text: []const u8) ![]u8 {
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: std.ArrayList(u8) = .empty;
     try out.append(allocator, '\'');
     for (text) |c| {
         if (c == '\'') {

@@ -16,7 +16,7 @@ pub service Front {
     /// Saves the clipboard and presses Copy. False when Copy is not available.
     fn press_copy(app: i32) -> bool;
     fn clipboard_changes() -> i32;
-    fn restore_clipboard();
+    fn restore_clipboard(seen: i32);
     fn wait_ms(ms: f64);
 }
 
@@ -32,11 +32,12 @@ pub fn read_selection() -> str needs { Front, Desk } {
     if !direct.is_empty() { return direct }
     let before = Front.clipboard_changes()
     if !Front.press_copy(app) { return "" }
-    for _ in 0..COPY_POLLS {
-        Front.wait_ms(COPY_POLL_MS)
-        if Front.clipboard_changes() == before { continue }
+    for i in 0..=COPY_POLLS {
+        if i > 0 { Front.wait_ms(COPY_POLL_MS) }
+        let now = Front.clipboard_changes()
+        if now == before { continue }
         let copied = Desk.clipboard()
-        if !copied.is_empty() { Front.restore_clipboard() }
+        if i == 0 || !copied.is_empty() { Front.restore_clipboard(now) }
         return copied
     }
     ""

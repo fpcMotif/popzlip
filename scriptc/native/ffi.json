@@ -54,7 +54,12 @@
     { "name": "pzPbRead", "symbol": "pz_pb_read", "params": ["mutable-bytes"], "returns": "i32" },
     { "name": "pzPbWrite", "symbol": "pz_pb_write", "params": ["string"], "returns": "void" },
     { "name": "pzPbSnapshot", "symbol": "pz_pb_snapshot", "params": [], "returns": "void" },
-    { "name": "pzPbRestore", "symbol": "pz_pb_restore", "params": [], "returns": "void" },
+    {
+      "name": "pzPbRestoreIfUnchanged",
+      "symbol": "pz_pb_restore_if_unchanged",
+      "params": ["i32"],
+      "returns": "bool"
+    },
     { "name": "pzOpenUrl", "symbol": "pz_open_url", "params": ["string"], "returns": "bool" },
     { "name": "pzRunAppleScript", "symbol": "pz_run_applescript", "params": ["string"], "returns": "bool" },
     { "name": "pzRunShell", "symbol": "pz_run_shell", "params": ["string"], "returns": "bool" },

@@ -74,7 +74,12 @@ int32_t pz_press_copy_menu(int32_t pid) {
 int32_t pz_pb_change_count(void) { return g_changes; }
 int32_t pz_pb_read(uint8_t *out, size_t cap) { return copy_out(g_clip, out, cap); }
 void pz_pb_write(const uint8_t *text, size_t len) { set_clip((const char *)text, len); LOG("clipboard = %s", g_clip); }
-void pz_pb_restore(void) { set_clip(g_saved ? g_saved : "", g_saved ? strlen(g_saved) : 0); LOG("clipboard restored = %s", g_clip); }
+bool pz_pb_restore_if_unchanged(int32_t seen) {
+    if (!g_saved || g_changes != seen) return false;
+    set_clip(g_saved, strlen(g_saved));
+    LOG("clipboard restored = %s", g_clip);
+    return true;
+}
 bool pz_open_url(const uint8_t *text, size_t len) { LOG("open %.*s", (int)len, (const char *)text); return true; }
 bool pz_run_applescript(const uint8_t *text, size_t len) { LOG("applescript %.*s", (int)len, (const char *)text); return true; }
 bool pz_run_shell(const uint8_t *text, size_t len) { LOG("shell %.*s", (int)len, (const char *)text); return true; }

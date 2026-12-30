@@ -245,7 +245,7 @@ function makeGrabPort(overrides: Partial<GrabPort>): GrabPort {
     pressCopyMenu: () => 1,
     pbChangeCount: () => 10,
     pbSnapshot: () => undefined,
-    pbRestore: () => undefined,
+    pbRestoreIfUnchanged: () => true,
     readClipboard: () => "",
     sleepMs: () => undefined,
     ...overrides,
@@ -257,8 +257,9 @@ describe("grabSelectionWith", () => {
     let state = { count: 151, kind: "text", restored: 0, polls: 0 };
     const port = makeGrabPort({
       pbChangeCount: () => state.count,
-      pbRestore: () => {
+      pbRestoreIfUnchanged: () => {
         state = { ...state, restored: state.restored + 1, kind: "text" };
+        return true;
       },
       readClipboard: () => (state.kind === "text" ? "old text" : ""),
       sleepMs: () => {
@@ -284,8 +285,9 @@ describe("grabSelectionWith", () => {
     let state = { count: 144, kind: "image", text: "", restored: 0, elapsedMs: 0 };
     const port = makeGrabPort({
       pbChangeCount: () => state.count,
-      pbRestore: () => {
+      pbRestoreIfUnchanged: () => {
         state = { ...state, restored: state.restored + 1, kind: "image" };
+        return true;
       },
       readClipboard: () => state.text,
       sleepMs: (ms: number) => {

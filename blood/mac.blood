@@ -21,7 +21,7 @@ pub extern service Mac {
     fn pb_changes() -> i32 = "pz_pb_change_count"
     fn pb_read(mut out: [u8]) -> i32 = "pz_pb_read"
     fn pb_write(text: [u8]) -> () = "pz_pb_write"
-    fn pb_restore() -> () = "pz_pb_restore"
+    fn pb_restore(seen: i32) -> bool = "pz_pb_restore_if_unchanged"
     fn open(url: [u8]) -> bool = "pz_open_url"
     fn applescript(source: [u8]) -> bool = "pz_run_applescript"
     fn shell(command: [u8]) -> bool = "pz_run_shell"
@@ -94,7 +94,7 @@ pub layer MacFront: Front needs { Mac } {
     fn selected_text(app: i32) -> str { Source.Selection { app }.text() }
     fn press_copy(app: i32) -> bool { Mac.press_copy(app) == 1 }
     fn clipboard_changes() -> i32 { Mac.pb_changes() }
-    fn restore_clipboard() { Mac.pb_restore() }
+    fn restore_clipboard(seen: i32) { let _ = Mac.pb_restore(seen) }
     fn wait_ms(ms: f64) { Mac.sleep(ms) }
 }
 

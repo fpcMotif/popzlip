@@ -55,7 +55,7 @@ pub fn openUrl(url: []const u8) !void {
     defer arena.deinit();
     const alloc = arena.allocator();
     const s = try std.fmt.allocPrint(alloc, "/usr/bin/open '{s}'", .{url});
-    const cmd = try alloc.dupeZ(u8, s);
+    const cmd = try alloc.dupeSentinel(u8, s, 0);
     _ = system(cmd.ptr);
 }
 
@@ -64,7 +64,7 @@ pub fn openDictionary(word: []const u8) !void {
     defer arena.deinit();
     const alloc = arena.allocator();
     const s = try std.fmt.allocPrint(alloc, "/usr/bin/open 'dict://{s}'", .{word});
-    const cmd = try alloc.dupeZ(u8, s);
+    const cmd = try alloc.dupeSentinel(u8, s, 0);
     _ = system(cmd.ptr);
 }
 
@@ -73,7 +73,7 @@ pub fn runShellScript(script: []const u8) !void {
     defer arena.deinit();
     const alloc = arena.allocator();
     const s = try std.fmt.allocPrint(alloc, "/bin/zsh -c '{s}'", .{script});
-    const cmd = try alloc.dupeZ(u8, s);
+    const cmd = try alloc.dupeSentinel(u8, s, 0);
     _ = system(cmd.ptr);
 }
 

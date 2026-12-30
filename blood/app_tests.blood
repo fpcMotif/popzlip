@@ -7,7 +7,11 @@ fn count(name: str) -> u64 needs { std.sys.Fs } { std.num.parse_u64(note(name)) 
 fn add(name: str, n: u64) needs { std.sys.Fs } { keep(name, "${count(name) + n}") }
 
 layer TestDesk: Desk needs { std.sys.Fs } {
-    fn clipboard() -> str { note("clipboard") }
+    fn clipboard() -> str {
+        let text = note("clipboard")
+        if note("newer") != "" { add("changes", 1); keep("clipboard", note("newer")) }
+        text
+    }
     fn set_clipboard(text: str) { keep("clipboard", text) }
     fn open(url: str) -> bool { keep("opened", url); true }
     fn applescript(source: str) -> bool { keep("script", source); true }
@@ -18,9 +22,14 @@ layer TestDesk: Desk needs { std.sys.Fs } {
 layer TestFront: Front needs { std.sys.Fs } {
     fn app() -> Option<i32> { if note("front") == "self" { .None } else { .Some(7) } }
     fn selected_text(_app: i32) -> str { note("selected") }
-    fn press_copy(_app: i32) -> bool { add("presses", 1); keep("saved", note("clipboard")); note("delay") != "" }
+    fn press_copy(_app: i32) -> bool {
+        add("presses", 1)
+        keep("saved", note("clipboard"))
+        if note("delay") == "0" { add("changes", 1); keep("clipboard", note("copied")) }
+        note("delay") != ""
+    }
     fn clipboard_changes() -> i32 { count("changes").to_i32() }
-    fn restore_clipboard() { add("restores", 1); keep("clipboard", note("saved")) }
+    fn restore_clipboard(seen: i32) { if count("changes").to_i32() == seen { add("restores", 1); keep("clipboard", note("saved")) } }
     fn wait_ms(_ms: f64) {
         add("waited", 5)
         if count("waited") == count("delay") { add("changes", 1); keep("clipboard", note("copied")) }
@@ -189,6 +198,26 @@ test "a copy without text is not followed by a restore" {
     provide { std.sys.MemFs, TestDesk, TestFront } {
         keep("delay", "15")
         assert read_selection() == "" && count("restores") == 0
+    }
+}
+test "a copy made at once is read without a wait, and the clipboard is put back even when it holds no text" {
+    provide { std.sys.MemFs, TestDesk, TestFront } {
+        keep("clipboard", "mine")
+        keep("delay", "0")
+        assert read_selection() == "" && note("clipboard") == "mine" && count("restores") == 1
+        keep("copied", "web text")
+        assert read_selection() == "web text" && note("clipboard") == "mine" && count("restores") == 2 && count("waited") == 0
+    }
+}
+test "what another program copies during the read is never written over" {
+    provide { std.sys.MemFs, TestDesk, TestFront } {
+        keep("copied", "web text")
+        keep("newer", "theirs")
+        for delay in ["0", "20"] {
+            keep("clipboard", "mine")
+            keep("delay", delay)
+            assert read_selection() == "web text" && note("clipboard") == "theirs" && count("restores") == 0
+        }
     }
 }
 test "nothing is waited for when Copy is off, and never more than 125 ms" {
