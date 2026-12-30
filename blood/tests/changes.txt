@@ -39,3 +39,9 @@ down 100 500
 up 100 500 2
 ax words
 wait 100
+save config.json {"popup_actions":"word_count"}
+changed
+ax  two words
+down 100 500
+up 100 500 2
+wait 100

@@ -85,3 +85,10 @@ mac: show
 [popzlip] grab 0.00 ms, 5 bytes, mouse-up to popup 0.00 ms, rss 0.0 MB
 [popzlip] grab 0.00 ms, 5 bytes, mouse-up to popup 45.00 ms, rss 0.0 MB
 mac: hide
+[popzlip] settings changed
+popzlip cannot read build/changes/popzlip/extensions.json, so no extension is on.
+mac: look dark tint 0 0 0 0
+mac: frame 62.5 462 76 30
+mac: button 0 2w, 9c x=3 w=70
+mac: show
+[popzlip] grab 0.00 ms, 10 bytes, mouse-up to popup 0.00 ms, rss 0.0 MB
