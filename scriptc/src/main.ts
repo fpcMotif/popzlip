@@ -1,8 +1,16 @@
 import { appendClipboard, getActionsForSelection } from "./actions.ts";
-import { CONFIG_KEYS, configPath, getConfigValue, loadConfig, saveConfig, setConfigValue } from "./config.ts";
+import { type CliCommand, type ConfigCommand, formatUsage, parseCliArgs } from "./cli.ts";
+import {
+  CONFIG_KEYS,
+  configPath,
+  getConfigValue,
+  isConfigKey,
+  loadConfig,
+  saveConfig,
+  setConfigValue,
+} from "./config.ts";
 import { Daemon } from "./daemon.ts";
 import { runMcpServer } from "./mcp.ts";
-import { AccessibilityGrantCoordinator } from "./permission.ts";
 import {
   pzAppInit,
   pzAppQuit,
@@ -13,75 +21,46 @@ import {
   pzSettingsShow,
   pzStatusItemCreate,
 } from "./native.ts";
+import { AccessibilityGrantCoordinator } from "./permission.ts";
 import { accessibilitySelection, nativeGuidancePort, nativeSchedule, nativeSystem, readClipboard } from "./system.ts";
+import { BYTES_PER_MIB, CLI_VERSION } from "./version.ts";
 
-const VERSION = "0.2.0-scriptc";
+export type MainOutcome = { kind: "exit"; code: number } | { kind: "running" };
 
-function usage(): void {
-  console.log(`popzlip ${VERSION}
-
-Usage:
-  popzlip                          Run the selection daemon
-  popzlip --simulate <text>        Show the popup for <text> at screen center
-  popzlip --mcp                    Run the MCP server on stdio
-  popzlip config get <key>         Print one setting
-  popzlip config set <key> <value> Change and save one setting
-  popzlip config list              Print every setting
-  popzlip append <text>            Append <text> to the clipboard
-  popzlip actions <text>           Print the actions for <text> as JSON
-  popzlip bench-engine <n> <text>  Time the action engine over <n> runs
-  popzlip settings                 Open the settings window
-  popzlip permissions             Check and guide Accessibility permission grant
-  popzlip --version                Print the version
-
-Options:
-  --trace                          Print timing for each popup to stderr
-  --exit-after <ms>                Quit the daemon after <ms> (for benchmarks)
-  --press <n>                      Click popup button <n> after showing it (for tests)
-
-Settings: ${CONFIG_KEYS.join(", ")}`);
+function exitCode(code: number): MainOutcome {
+  return { kind: "exit", code };
 }
 
-function runConfig(args: string[]): number {
+function runConfig(cmd: ConfigCommand): MainOutcome {
   const path = configPath();
   const cfg = loadConfig(path);
-  const sub = args[0] ?? "list";
-  if (sub === "list") {
+  if (cmd.sub === "list") {
     for (const key of CONFIG_KEYS) console.log(`${key} = ${getConfigValue(cfg, key) ?? ""}`);
-    return 0;
+    return exitCode(0);
   }
-  if (sub === "get") {
-    const key = args[1] ?? "search_engine";
-    const value = getConfigValue(cfg, key);
+  if (cmd.sub === "get") {
+    const value = getConfigValue(cfg, cmd.key);
     if (value === null) {
-      console.error(`Unknown setting: ${key}`);
-      return 1;
+      console.error(`Unknown setting: ${cmd.key}`);
+      return exitCode(1);
     }
-    console.log(`${key} = ${value}`);
-    return 0;
+    console.log(`${cmd.key} = ${value}`);
+    return exitCode(0);
   }
-  if (sub === "set") {
-    const key = args[1];
-    const value = args[2];
-    if (key === undefined || value === undefined) {
-      console.error("Usage: popzlip config set <key> <value>");
-      return 1;
-    }
-    if (!setConfigValue(cfg, key, value)) {
-      console.error(`Unknown setting: ${key}`);
-      return 1;
-    }
-    saveConfig(path, cfg);
-    console.log(`Set ${key} = ${value}`);
-    return 0;
+  if (!isConfigKey(cmd.key)) {
+    console.error(`Unknown setting: ${cmd.key}`);
+    return exitCode(1);
   }
-  console.error(`Unknown config command: ${sub}`);
-  return 1;
+  if (!setConfigValue(cfg, cmd.key, cmd.value)) {
+    console.error(`Invalid value for ${cmd.key}: ${cmd.value}`);
+    return exitCode(1);
+  }
+  saveConfig(path, cfg);
+  console.log(`Set ${cmd.key} = ${getConfigValue(cfg, cmd.key) ?? cmd.value}`);
+  return exitCode(0);
 }
 
-function runBenchEngine(args: string[]): number {
-  const runs = Number(args[0] ?? "100000");
-  const text = args[1] ?? "https://github.com/vercel-labs/scriptc";
+function runBenchEngine(runs: number, text: string): MainOutcome {
   let total = 0;
   const start = pzNowMs();
   for (let i = 0; i < runs; i++) total += getActionsForSelection(text, true).length;
@@ -91,24 +70,24 @@ function runBenchEngine(args: string[]): number {
       runs,
       actions: total / runs,
       ns_per_op: (elapsedMs * 1e6) / runs,
-      rss_mb: pzRssBytes() / 1048576,
+      rss_mb: pzRssBytes() / BYTES_PER_MIB,
     }),
   );
-  return 0;
+  return exitCode(0);
 }
 
-function runAppend(text: string): number {
+function runAppend(text: string): MainOutcome {
   pzPbWrite(appendClipboard(readClipboard(), text));
   console.log(`Appended ${Buffer.byteLength(text, "utf8")} bytes to the clipboard.`);
-  return 0;
+  return exitCode(0);
 }
 
-function runActions(text: string): number {
+function runActions(text: string): MainOutcome {
   console.log(JSON.stringify(getActionsForSelection(text, true)));
-  return 0;
+  return exitCode(0);
 }
 
-function startMcp(): number {
+function startMcp(): MainOutcome {
   const startedAt = pzNowMs();
   runMcpServer({
     system: nativeSystem,
@@ -117,12 +96,11 @@ function startMcp(): number {
     rssBytes: () => pzRssBytes(),
     uptimeMs: () => pzNowMs() - startedAt,
   });
-  return -1;
+  return { kind: "running" };
 }
 
-function runPermissions(args: string[] = []): number {
+function runPermissions(force: boolean): MainOutcome {
   pzAppInit();
-  const force = args.includes("--force") || args.includes("-f");
   const coordinator = new AccessibilityGrantCoordinator({
     port: nativeGuidancePort,
     schedule: nativeSchedule,
@@ -137,92 +115,55 @@ function runPermissions(args: string[] = []): number {
   });
   if (!force && coordinator.isGranted()) {
     console.log("Accessibility access is already granted.");
-    return 0;
+    return exitCode(0);
   }
   console.log("Opening System Settings and presenting guidance HUD...");
   coordinator.beginGrantFlow();
   pzAppRun();
-  return 0;
+  return exitCode(0);
 }
 
-function runSettings(): number {
+function runSettings(): MainOutcome {
   pzAppInit();
   pzStatusItemCreate();
   pzSettingsShow();
   pzAppRun();
-  return 0;
+  return exitCode(0);
 }
 
-interface Flags {
-  simulate: string;
-  trace: boolean;
-  exitAfter: number;
-  press: number;
-  rest: string[];
-}
-
-function parseFlags(argv: string[]): Flags {
-  const flags: Flags = { simulate: "", trace: false, exitAfter: 0, press: -1, rest: [] };
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i] as string;
-    if (arg === "--trace") flags.trace = true;
-    else if (arg === "--exit-after") flags.exitAfter = Number(argv[++i] ?? "0");
-    else if (arg === "--press") flags.press = Number(argv[++i] ?? "-1");
-    else if (arg === "--simulate" || arg === "-s") flags.simulate = argv[++i] ?? "";
-    else if (arg.startsWith("--simulate=")) flags.simulate = arg.slice("--simulate=".length);
-    else flags.rest.push(arg);
+function runCliCommand(cmd: CliCommand): MainOutcome {
+  if (cmd.kind === "help") {
+    console.log(formatUsage());
+    return exitCode(0);
   }
-  return flags;
-}
-
-function runHelp(): number {
-  usage();
-  return 0;
-}
-
-function runVersion(): number {
-  console.log(VERSION);
-  return 0;
-}
-
-const COMMANDS: Record<string, (rest: string[]) => number> = {
-  "--help": runHelp,
-  "-h": runHelp,
-  help: runHelp,
-  "--version": runVersion,
-  "-v": runVersion,
-  config: (rest) => runConfig(rest.slice(1)),
-  append: (rest) => runAppend(rest[1] ?? ""),
-  actions: (rest) => runActions(rest[1] ?? ""),
-  "bench-engine": (rest) => runBenchEngine(rest.slice(1)),
-  "--mcp": startMcp,
-  settings: runSettings,
-  setting: runSettings,
-  preferences: runSettings,
-  "--settings": runSettings,
-  permissions: (rest) => runPermissions(rest.slice(1)),
-  permission: (rest) => runPermissions(rest.slice(1)),
-  "--permissions": (rest) => runPermissions(rest.slice(1)),
-};
-
-function runCommand(command: string, rest: string[]): number | null {
-  const run = Object.hasOwn(COMMANDS, command) ? COMMANDS[command] : undefined;
-  return run ? run(rest) : null;
-}
-
-function main(argv: string[]): number {
-  const flags = parseFlags(argv);
-  const command = flags.rest[0] ?? "";
-  const code = runCommand(command, flags.rest);
-  if (code !== null) return code;
+  if (cmd.kind === "version") {
+    console.log(CLI_VERSION);
+    return exitCode(0);
+  }
+  if (cmd.kind === "mcp") return startMcp();
+  if (cmd.kind === "config") return runConfig(cmd.config);
+  if (cmd.kind === "append") return runAppend(cmd.text);
+  if (cmd.kind === "actions") return runActions(cmd.text);
+  if (cmd.kind === "bench-engine") return runBenchEngine(cmd.runs, cmd.text);
+  if (cmd.kind === "settings") return runSettings();
+  if (cmd.kind === "permissions") return runPermissions(cmd.force);
   new Daemon(loadConfig(configPath()), {
-    simulateText: flags.simulate.length > 0 ? flags.simulate : command,
-    trace: flags.trace,
-    exitAfterShowMs: flags.exitAfter,
-    pressIndex: flags.press,
+    simulateText: cmd.simulateText,
+    trace: cmd.trace,
+    exitAfterShowMs: cmd.exitAfterShowMs,
+    pressIndex: cmd.pressIndex,
   }).start();
-  return 0;
+  return exitCode(0);
 }
 
-const code = main(process.argv.slice(2));
-if (code >= 0) process.exitCode = code;
+function main(argv: string[]): MainOutcome {
+  const parsed = parseCliArgs(argv);
+  if (!parsed.ok) {
+    console.error(parsed.error);
+    return exitCode(1);
+  }
+  return runCliCommand(parsed.command);
+}
+
+const outcome = main(process.argv.slice(2));
+if (outcome.kind === "exit") process.exitCode = outcome.code;

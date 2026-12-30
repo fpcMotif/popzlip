@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  contracts-and-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Verify contracts and run unit tests
+        working-directory: scriptc
+        run: bun run verify:contracts && bun test test
+
+  macos-native:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Check C ABI header
+        run: clang -fsyntax-only -Wall -Wextra -Werror src/c_api.h
+      - name: Compile Objective-C shim
+        run: clang -fobjc-arc -O2 -mmacosx-version-min=15.0 -Wall -Werror -c scriptc/native/shim.m -o /tmp/shim.o
+      - name: Verify contracts and run unit tests
+        working-directory: scriptc
+        run: bun run verify:contracts && bun test test

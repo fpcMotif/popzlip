@@ -12,7 +12,7 @@ cd "$TS_DIR"
 PLAIN="$OUT/popzlip-plain"
 INSTR="$OUT/popzlip-instr"
 PGO="$OUT/popzlip-pgo"
-PROFILE="$TS_DIR/bench/popzlip.profdata"
+PROFILE="$OUT/popzlip.profdata"
 URL="https://github.com/vercel-labs/scriptc"
 SCRIPTC=(bunx scriptc build src/main.ts --ffi native/ffi.json --strict)
 

@@ -1,4 +1,3 @@
-//! c_api.zig — C-compatible exported API for XCTest verification and native callers
 const std = @import("std");
 const types = @import("types.zig");
 const actions = @import("actions.zig");
@@ -10,7 +9,6 @@ var g_actions: []types.Action = &.{};
 var g_current_text: ?[]const u8 = null;
 
 export fn popclip_init() void {
-    // Initialization of engine
     g_actions = &.{};
 }
 
@@ -94,8 +92,7 @@ export fn popclip_calculate_placement(
         .margin = 12,
     };
     const sel = types.Rect{ .x = sel_x, .y = sel_y, .width = sel_w, .height = sel_h };
-    // PopClip standard window height is 28.0px
-    const p = placement.calculatePlacement(sel, 160.0, 28.0, screen);
+    const p = placement.calculatePlacement(sel, 160.0, types.POPUP_HEIGHT, screen);
     out_x.* = p.x;
     out_y.* = p.y;
     out_arrow_below.* = if (p.arrow_below) 1 else 0;
@@ -126,6 +123,7 @@ export fn popclip_transform_text(
     out_buf: [*]u8,
     max_len: c_int,
 ) c_int {
+    if (max_len <= 0) return -1;
     const text = std.mem.span(text_ptr);
     var arena = std.heap.ArenaAllocator.init(g_allocator);
     defer arena.deinit();
@@ -161,6 +159,7 @@ export fn popclip_parse_yaml(yaml_ptr: [*:0]const u8, out_name: [*]u8, max_len: 
     defer arena.deinit();
 
     if (actions.parseYamlExtension(arena.allocator(), yaml) catch null) |ext| {
+        if (max_len <= 0) return -1;
         if (ext.name.len >= @as(usize, @intCast(max_len))) return -1;
         @memcpy(out_name[0..ext.name.len], ext.name);
         out_name[ext.name.len] = 0;
@@ -177,6 +176,7 @@ export fn popclip_append_clipboard_text(
     out_buf: [*]u8,
     max_len: c_int,
 ) c_int {
+    if (max_len <= 0) return -1;
     const text = std.mem.span(text_ptr);
     const current = if (current_ptr) |cp| std.mem.span(cp) else null;
     var arena = std.heap.ArenaAllocator.init(g_allocator);
@@ -192,6 +192,7 @@ export fn popclip_append_clipboard_text(
 export fn popclip_config_get(key_ptr: [*:0]const u8, out_buf: [*]u8, max_len: c_int) c_int {
     const key = std.mem.span(key_ptr);
     if (g_config.get(key)) |val| {
+        if (max_len <= 0) return -1;
         if (val.len >= @as(usize, @intCast(max_len))) return -1;
         @memcpy(out_buf[0..val.len], val);
         out_buf[val.len] = 0;

@@ -1,4 +1,3 @@
-//! ui.zig — NanoUI floating popup toolbar for PopClip
 const std = @import("std");
 const nanoui = @import("nanoui");
 const ui = nanoui.ui;
@@ -38,9 +37,8 @@ pub const PopClipState = struct {
     pub fn view(s: *PopClipState, c: *ui.Context) void {
         const th = c.theme;
 
-        // PopClip pill container: 28px height, rounded corners, dark glass aesthetic
         ui.row(c, .{
-            .height = .{ .px = 28 },
+            .height = .{ .px = @as(f32, @floatCast(types.POPUP_HEIGHT)) },
             .align_items = .center,
             .justify = .center,
             .padding = .{ .top = 2, .bottom = 2, .left = 6, .right = 6 },

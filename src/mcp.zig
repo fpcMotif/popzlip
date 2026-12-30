@@ -1,4 +1,3 @@
-//! mcp.zig — Native Model Context Protocol (MCP) Server for AI Agents
 const std = @import("std");
 const types = @import("types.zig");
 const actions = @import("actions.zig");
@@ -63,7 +62,6 @@ fn handleJsonRpc(allocator: std.mem.Allocator, writer: anytype, json_line: []con
     if (std.mem.eql(u8, method, "initialize")) {
         try replyInitialize(writer, id);
     } else if (std.mem.eql(u8, method, "notifications/initialized")) {
-        // Notification, no reply needed
         return;
     } else if (std.mem.eql(u8, method, "tools/list")) {
         try replyToolsList(writer, id);
@@ -71,7 +69,6 @@ fn handleJsonRpc(allocator: std.mem.Allocator, writer: anytype, json_line: []con
         const params = root.object.get("params") orelse return;
         try replyToolsCall(allocator, writer, id, params);
     } else {
-        // Unknown method
         if (id) |req_id| {
             try replyError(writer, req_id, -32601, "Method not found");
         }
@@ -141,10 +138,8 @@ fn replyToolsCall(allocator: std.mem.Allocator, writer: anytype, id: ?std.json.V
         try replyToolText(writer, req_id, list_str.items);
     } else if (std.mem.eql(u8, tool_name, "popclip_append_clipboard")) {
         const text = if (args != null and args.?.object.get("text") != null) args.?.object.get("text").?.string else "";
-        // Read current clipboard via pbpaste or Mac API
         const appended = try actions.appendClipboard(allocator, null, text);
         defer allocator.free(appended);
-        // Write to pbcopy
         try writeToPbCopy(appended);
         try replyToolText(writer, req_id, "Successfully appended text to clipboard.");
     } else if (std.mem.eql(u8, tool_name, "popclip_read_clipboard")) {

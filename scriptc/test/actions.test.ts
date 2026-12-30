@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
+  ACTION_IDS,
+  ACTION_SPECS,
   appendClipboard,
   countStats,
   escapeForAppleScript,
@@ -7,6 +9,7 @@ import {
   filterActions,
   formatMathResult,
   getActionsForSelection,
+  isActionId,
   isEmail,
   isUrl,
   parseYamlExtension,
@@ -22,8 +25,19 @@ describe("detectors (ported from actions.zig tests)", () => {
     expect(isUrl("http://example.com/test?q=1")).toBe(true);
     expect(isUrl("www.google.com")).toBe(true);
     expect(isUrl("pilotmoon.com/popclip")).toBe(true);
+    expect(isUrl("example.com:8080/api")).toBe(true);
+    expect(isUrl("example.com?q=1")).toBe(true);
+    expect(isUrl("example.com#section")).toBe(true);
     expect(isUrl("hello world")).toBe(false);
     expect(isUrl("just plain text")).toBe(false);
+  });
+
+  test("isUrl rejects false positives and non-web schemes", () => {
+    expect(isUrl("foo.config")).toBe(false);
+    expect(isUrl("read.me")).toBe(false);
+    expect(isUrl("x.code")).toBe(false);
+    expect(isUrl("file:///etc/hosts.com")).toBe(false);
+    expect(isUrl("javascript:alert(1).com")).toBe(false);
   });
 
   test("isEmail", () => {
@@ -44,13 +58,19 @@ describe("evaluateMath", () => {
 
   test("rejects malformed input instead of guessing", () => {
     expect(evaluateMath("1 / 0")).toBeNull();
+    expect(evaluateMath("5 % 0")).toBeNull();
+    expect(evaluateMath("10 ^ 1000")).toBeNull();
     expect(evaluateMath("(1 + 2")).toBeNull();
     expect(evaluateMath("1 +")).toBeNull();
     expect(evaluateMath("42")).toBeNull();
+    expect(evaluateMath("-5")).toBeNull();
   });
 
-  test("handles unary minus, decimals and floored modulo", () => {
+  test("handles unary minus, decimals, right-associative ^ and floored modulo", () => {
     expect(evaluateMath("-3 + 5")).toBe(2);
+    expect(evaluateMath("-(1 + 2)")).toBe(-3);
+    expect(evaluateMath("-(1 + 2) * 3")).toBe(-9);
+    expect(evaluateMath("2 ^ 3 ^ 2")).toBe(512);
     expect(evaluateMath(".5 * 4")).toBe(2);
     expect(evaluateMath("-7 % 3")).toBe(2);
   });
@@ -88,8 +108,9 @@ describe("clipboard helpers", () => {
     expect(urlEncode("The trademark symbol (™)")).toBe("The+trademark+symbol+%28%E2%84%A2%29");
   });
 
-  test("escapeForAppleScript", () => {
+  test("escapeForAppleScript escapes control and Unicode line separators", () => {
     expect(escapeForAppleScript('He said "hello"\nNext line')).toBe('He said \\"hello\\"\\nNext line');
+    expect(escapeForAppleScript("a\tb\0c\u2028d\u2029e")).toBe("a\\tbc\\nd\\ne");
   });
 });
 
@@ -128,9 +149,16 @@ describe("getActionsForSelection", () => {
     expect(calc?.label).toBe("= 96");
   });
 
-  test("filterActions keeps the configured order", () => {
+  test("filterActions keeps configured order and deduplicates repeated IDs", () => {
     const all = getActionsForSelection("hello world", true);
-    expect(filterActions(all, ["notes", "append"]).map((a) => a.id)).toEqual(["notes", "append"]);
+    expect(filterActions(all, ["notes", "append", "notes"]).map((a) => a.id)).toEqual(["notes", "append"]);
     expect(filterActions(all, []).length).toBe(all.length);
+  });
+
+  test("ACTION_SPECS, ACTION_IDS and isActionId stay in sync", () => {
+    expect(ACTION_IDS).toEqual(Object.values(ACTION_SPECS).map((spec) => spec.id));
+    expect(new Set(ACTION_IDS).size).toBe(ACTION_IDS.length);
+    expect(isActionId("append")).toBe(true);
+    expect(isActionId("unknown_action")).toBe(false);
   });
 });

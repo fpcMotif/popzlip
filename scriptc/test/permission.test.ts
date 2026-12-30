@@ -157,31 +157,58 @@ describe("AccessibilityGrantCoordinator polling", () => {
   });
 });
 
+function fakePort(calls: string[], frames: Rect[] = []): GuidancePort {
+  return {
+    createPanel: () => calls.push("create"),
+    showPanel: (x, y, width, height) => {
+      calls.push("show");
+      frames.push({ x, y, width, height });
+    },
+    setPanelFrame: (x, y, width, height) => {
+      calls.push("frame");
+      frames.push({ x, y, width, height });
+    },
+    setPanelPhase: (phase) => calls.push(`phase:${phase}`),
+    hidePanel: () => calls.push("hide"),
+    isPanelVisible: () => true,
+    setDismissHandler: () => calls.push("dismiss-handler"),
+    setActivationHandler: () => calls.push("activation-handler"),
+    locateSettingsWindow: () => null,
+    openAccessibilitySettings: () => true,
+    isTrusted: () => false,
+    screenWidth: () => 1440,
+    screenHeight: () => 900,
+  };
+}
+
 describe("AccessibilityGrantCoordinator anchoring", () => {
   const screen: ScreenBounds = { x: 0, y: 0, width: 1440, height: 900 };
 
   test("poll updates anchor frame when target window moves", () => {
     let currentTarget: Rect | null = { x: 400, y: 300, width: 640, height: 480 };
+    const calls: string[] = [];
+    const frames: Rect[] = [];
 
     const coordinator = new AccessibilityGrantCoordinator({
+      port: fakePort(calls, frames),
       isGranted: () => false,
-      openSettings: () => true,
       targetWindowLocator: () => currentTarget,
       screenProvider: () => screen,
-      autoPresentPanel: false,
+      schedule: () => undefined,
+      autoPresentPanel: true,
     });
 
     coordinator.beginGrantFlow();
-    const initialFrame = GuidancePanelAnchorPolicy.computeFrame(currentTarget, null, screen);
-    coordinator.currentFrame = initialFrame;
-    expect(coordinator.currentFrame.x).toBe(530);
-    expect(coordinator.currentFrame.y).toBe(210);
+    expect(coordinator.currentFrame).toEqual({ x: 530, y: 210, width: 380, height: 110 });
+    expect(frames).toEqual([{ x: 530, y: 210, width: 380, height: 110 }]);
 
     currentTarget = { x: 600, y: 350, width: 640, height: 480 };
     coordinator.poll();
-    const updatedFrame = GuidancePanelAnchorPolicy.computeFrame(currentTarget, null, screen);
-    expect(updatedFrame.x).toBe(730);
-    expect(updatedFrame.y).toBe(260);
+    expect(coordinator.currentFrame).toEqual({ x: 730, y: 260, width: 380, height: 110 });
+    expect(frames).toEqual([
+      { x: 530, y: 210, width: 380, height: 110 },
+      { x: 730, y: 260, width: 380, height: 110 },
+    ]);
 
     coordinator.dismiss();
   });
@@ -210,24 +237,6 @@ describe("AccessibilityGrantCoordinator anchoring", () => {
     expect(coordinator.phase).toBe("dismissed");
   });
 });
-
-function fakePort(calls: string[]): GuidancePort {
-  return {
-    createPanel: () => calls.push("create"),
-    showPanel: () => calls.push("show"),
-    setPanelFrame: () => calls.push("frame"),
-    setPanelPhase: (phase) => calls.push(`phase:${phase}`),
-    hidePanel: () => calls.push("hide"),
-    isPanelVisible: () => true,
-    setDismissHandler: () => calls.push("dismiss-handler"),
-    setActivationHandler: () => calls.push("activation-handler"),
-    locateSettingsWindow: () => null,
-    openAccessibilitySettings: () => true,
-    isTrusted: () => false,
-    screenWidth: () => 1440,
-    screenHeight: () => 900,
-  };
-}
 
 describe("AccessibilityGrantCoordinator scheduling", () => {
   test("polls through the injected schedule and hides the HUD after the grant", () => {

@@ -1,4 +1,3 @@
-//! config.zig — Persistent configuration management for PopClip Zig
 const std = @import("std");
 
 pub const Config = struct {

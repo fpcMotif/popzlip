@@ -252,6 +252,28 @@ function makeGrabPort(overrides: Partial<GrabPort>): GrabPort {
   };
 }
 
+function countDisabledCopyGrab(): { text: string; snapshots: number; sleeps: number; restores: number; reads: number } {
+  const counts = { snapshots: 0, sleeps: 0, restores: 0, reads: 0 };
+  const port = makeGrabPort({
+    pressCopyMenu: () => 0,
+    pbSnapshot: () => {
+      counts.snapshots++;
+    },
+    sleepMs: () => {
+      counts.sleeps++;
+    },
+    pbRestoreIfUnchanged: () => {
+      counts.restores++;
+      return true;
+    },
+    readClipboard: () => {
+      counts.reads++;
+      return "existing";
+    },
+  });
+  return { text: grabSelectionWith(port), ...counts };
+}
+
 describe("grabSelectionWith", () => {
   test("does not restore old text over a newly copied screenshot image when clipboard has no string", () => {
     let state = { count: 151, kind: "text", restored: 0, polls: 0 };
@@ -275,10 +297,7 @@ describe("grabSelectionWith", () => {
   });
 
   test("does not snapshot the pasteboard when Copy menu is disabled or skipped", () => {
-    let snapshots = 0;
-    const port = makeGrabPort({ pressCopyMenu: () => 0, pbSnapshot: () => void snapshots++ });
-    expect(grabSelectionWith(port)).toBe("");
-    expect(snapshots).toBe(0);
+    expect(countDisabledCopyGrab()).toEqual({ text: "", snapshots: 0, sleeps: 0, restores: 0, reads: 0 });
   });
 
   test("restores an existing image clipboard even when the target app takes 110ms to finish Copy", () => {

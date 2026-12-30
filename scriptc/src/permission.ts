@@ -1,5 +1,11 @@
-import { GuidancePanelAnchorPolicy, type PanelSize, type ScreenBounds } from "./guidance-policy.ts";
-import type { Rect } from "./types.ts";
+import {
+  type CocoaScreenBounds,
+  GUIDANCE_PANEL_HEIGHT,
+  GUIDANCE_PANEL_WIDTH,
+  GuidancePanelAnchorPolicy,
+  type PanelSize,
+} from "./guidance-policy.ts";
+import type { GuidancePhaseCode, Rect } from "./types.ts";
 
 export type AccessibilityGrantPhase = "idle" | "presentingGuidance" | "granted" | "dismissed";
 
@@ -9,7 +15,7 @@ export interface GuidancePort {
   createPanel(bundleUrl: string): void;
   showPanel(x: number, y: number, width: number, height: number): void;
   setPanelFrame(x: number, y: number, width: number, height: number, animate: boolean): void;
-  setPanelPhase(phase: number): void;
+  setPanelPhase(phase: GuidancePhaseCode): void;
   hidePanel(): void;
   isPanelVisible(): boolean;
   setDismissHandler(handler: (actionId: number) => void): void;
@@ -27,7 +33,7 @@ export interface CoordinatorOptions {
   isGranted?: () => boolean;
   targetWindowLocator?: () => Rect | null;
   parentWindowProvider?: () => Rect | null;
-  screenProvider?: () => ScreenBounds;
+  screenProvider?: () => CocoaScreenBounds;
   schedule?: Schedule;
   onGranted?: () => void;
   onDismissed?: () => void;
@@ -37,12 +43,14 @@ export interface CoordinatorOptions {
 }
 
 const GRANTED_HUD_MS = 1500;
+const GUIDANCE_PHASE_PENDING: GuidancePhaseCode = 0;
+const GUIDANCE_PHASE_GRANTED: GuidancePhaseCode = 1;
 
 const timerSchedule: Schedule = (delayMs, run) => {
   setTimeout(run, delayMs);
 };
 
-function portScreen(port: GuidancePort | undefined): ScreenBounds {
+function portScreen(port: GuidancePort | undefined): CocoaScreenBounds {
   const width = port?.screenWidth() ?? 0;
   const height = port?.screenHeight() ?? 0;
   return { x: 0, y: 0, width: width > 0 ? width : 1440, height: height > 0 ? height : 900 };
@@ -55,7 +63,7 @@ export class AccessibilityGrantCoordinator {
   private isGrantedProvider: () => boolean;
   private targetWindowLocator: () => Rect | null;
   private parentWindowProvider: (() => Rect | null) | null;
-  private screenProvider: () => ScreenBounds;
+  private screenProvider: () => CocoaScreenBounds;
   private schedule: Schedule;
   private onGrantedCallback: (() => void) | undefined;
   private onDismissedCallback: (() => void) | undefined;
@@ -63,7 +71,7 @@ export class AccessibilityGrantCoordinator {
   private panelSize: PanelSize;
   private pollIntervalMs: number;
   private timerGeneration = 0;
-  currentFrame: Rect = { x: 0, y: 0, width: 380, height: 110 };
+  currentFrame: Rect = { x: 0, y: 0, width: GUIDANCE_PANEL_WIDTH, height: GUIDANCE_PANEL_HEIGHT };
 
   constructor(options: CoordinatorOptions = {}) {
     const port = options.port;
@@ -77,7 +85,7 @@ export class AccessibilityGrantCoordinator {
     this.onGrantedCallback = options.onGranted;
     this.onDismissedCallback = options.onDismissed;
     this.autoPresentPanel = options.autoPresentPanel ?? true;
-    this.panelSize = options.panelSize ?? { width: 380, height: 110 };
+    this.panelSize = options.panelSize ?? { width: GUIDANCE_PANEL_WIDTH, height: GUIDANCE_PANEL_HEIGHT };
     this.pollIntervalMs = options.pollIntervalMs ?? 500;
   }
 
@@ -117,7 +125,7 @@ export class AccessibilityGrantCoordinator {
       const screen = this.screenProvider();
       this.currentFrame = GuidancePanelAnchorPolicy.computeFrame(target, parent, screen, this.panelSize);
 
-      this.port.setPanelPhase(0);
+      this.port.setPanelPhase(GUIDANCE_PHASE_PENDING);
       this.port.showPanel(this.currentFrame.x, this.currentFrame.y, this.currentFrame.width, this.currentFrame.height);
     }
 
@@ -161,7 +169,7 @@ export class AccessibilityGrantCoordinator {
     this.onGrantedCallback?.();
 
     if (this.autoPresentPanel && this.port) {
-      this.port.setPanelPhase(1);
+      this.port.setPanelPhase(GUIDANCE_PHASE_GRANTED);
       const generation = this.timerGeneration;
       this.schedule(GRANTED_HUD_MS, () => {
         if (generation === this.timerGeneration) this.dismiss();

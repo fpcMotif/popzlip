@@ -6,6 +6,8 @@
 #import <sys/sysctl.h>
 #import <unistd.h>
 
+#define PZ_APP_VERSION "0.2.0"
+
 typedef void (*pz_event_cb)(int32_t kind, double x, double y, int32_t detail, void *ctx);
 typedef void (*pz_click_cb)(int32_t action_id, void *ctx);
 typedef void (*pz_timer_cb)(int32_t timer_id, void *ctx);
@@ -145,6 +147,7 @@ static CGEventRef pz_tap_callback(CGEventTapProxy proxy, CGEventType type, CGEve
             g_event_cb(PZ_MOUSE_DOWN, pt.x, pt.y, 0, g_event_ctx);
             break;
         case kCGEventLeftMouseDragged:
+            if (pz_is_screencapture_active()) return event;
             g_event_cb(PZ_MOUSE_DRAGGED, pt.x, pt.y, 0, g_event_ctx);
             break;
         case kCGEventLeftMouseUp:
@@ -636,11 +639,13 @@ bool pz_locate_settings_window(uint8_t *out, size_t cap) {
         if (quartzRect.size.width <= 100 || quartzRect.size.height <= 100) continue;
 
         double cocoaY = primaryHeight - quartzRect.origin.y - quartzRect.size.height;
-        double *d = (double *)out;
-        d[0] = quartzRect.origin.x;
-        d[1] = cocoaY;
-        d[2] = quartzRect.size.width;
-        d[3] = quartzRect.size.height;
+        double rect[4] = {
+            quartzRect.origin.x,
+            cocoaY,
+            quartzRect.size.width,
+            quartzRect.size.height
+        };
+        memcpy(out, rect, sizeof(rect));
         return true;
     }
     return false;
@@ -774,7 +779,6 @@ void pz_guidance_panel_create(const uint8_t *bytes, size_t len) {
     }
     NSString *appName = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleName"] ?: @"Popzlip";
 
-    // Guidance subview
     g_guidance_view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 380, 110)];
 
     NSImageView *arrow = [[NSImageView alloc] initWithFrame:NSMakeRect(14, 82, 14, 14)];
@@ -834,7 +838,6 @@ void pz_guidance_panel_create(const uint8_t *bytes, size_t len) {
 
     [effect addSubview:g_guidance_view];
 
-    // Granted subview
     g_granted_view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 380, 110)];
     g_granted_view.hidden = YES;
 
@@ -871,7 +874,7 @@ void pz_guidance_panel_set_frame(double x, double y, double w, double h, bool an
     [g_guidance_panel setFrame:NSMakeRect(x, y, w, h) display:YES animate:(BOOL)animate];
 }
 
-void pz_settings_refresh_permission(void);
+static void pz_settings_refresh_permission(void);
 
 void pz_guidance_panel_set_phase(int32_t phase) {
     if (phase == 0) {
@@ -921,7 +924,7 @@ static NSTextField *g_settings_active_label = nil;
 static PZDraggableCardView *g_settings_drag_card = nil;
 static NSStatusItem *g_status_item = nil;
 
-void pz_settings_refresh_permission(void) {
+static void pz_settings_refresh_permission(void) {
     if (!g_settings_window) return;
     BOOL trusted = AXIsProcessTrusted();
     if (trusted) {
@@ -1128,7 +1131,7 @@ static void pz_settings_init_views(void) {
 
     [content addSubview:testBox];
 
-    NSTextField *ver = [NSTextField labelWithString:@"Popzlip TS v0.2.0"];
+    NSTextField *ver = [NSTextField labelWithString:@"Popzlip TS v" PZ_APP_VERSION];
     ver.frame = NSMakeRect(24, 22, 140, 18);
     ver.font = [NSFont systemFontOfSize:11.0 weight:NSFontWeightRegular];
     ver.textColor = [NSColor tertiaryLabelColor];

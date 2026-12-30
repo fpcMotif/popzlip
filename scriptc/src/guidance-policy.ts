@@ -1,23 +1,28 @@
 import type { Rect } from "./types.ts";
 
+export const GUIDANCE_PANEL_WIDTH = 380;
+export const GUIDANCE_PANEL_HEIGHT = 110;
+
 export interface PanelSize {
   width: number;
   height: number;
 }
 
-export interface ScreenBounds {
+export interface CocoaScreenBounds {
   x: number;
   y: number;
   width: number;
   height: number;
 }
 
+export type ScreenBounds = CocoaScreenBounds;
+
 export class GuidancePanelAnchorPolicy {
   static computeFrame(
     targetWindow: Rect | null,
     parentWindow: Rect | null,
-    screen: ScreenBounds,
-    panelSize: PanelSize = { width: 380, height: 110 },
+    screen: CocoaScreenBounds,
+    panelSize: PanelSize = { width: GUIDANCE_PANEL_WIDTH, height: GUIDANCE_PANEL_HEIGHT },
   ): Rect {
     if (targetWindow) {
       const midX = targetWindow.x + targetWindow.width / 2;
@@ -48,7 +53,7 @@ export class GuidancePanelAnchorPolicy {
     );
   }
 
-  private static clamp(rect: Rect, screen: ScreenBounds): Rect {
+  private static clamp(rect: Rect, screen: CocoaScreenBounds): Rect {
     let x = rect.x;
     let y = rect.y;
 
