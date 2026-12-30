@@ -17,7 +17,7 @@ priv fn in_number(c: u8) -> bool { std.text.is_ascii_digit(c) || c == '.' }
 
 @derive(Copy) priv struct Number { value: f64, end: u64 }
 
-@overflow(wrap) priv fn Number.read(text: [u8], from: u64) -> Option<Number> {
+@overflow(wrap) @inline(always) priv fn Number.read(text: [u8], from: u64) -> Option<Number> {
     let whole: u64 = 0
     let scale: f64 = if text[from] == '-' { -1.0 } else { 1.0 }
     let end = if text[from] == '-' { from + 1 } else { from }
