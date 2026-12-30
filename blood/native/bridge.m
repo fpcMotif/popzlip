@@ -1,6 +1,6 @@
 // popzlip's Mac code is scriptc's shim, unchanged. This file adds a queue: the shim's callbacks put events in it and
 // Blood takes them out one at a time, so Blood never runs inside a callback and keeps all of its state on its own stack.
-#include "../../scriptc/native/shim.m"
+#include "shim.m"
 #include "program.h"
 #include <notify.h>
 

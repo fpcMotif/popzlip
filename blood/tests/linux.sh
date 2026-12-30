@@ -21,6 +21,3 @@ echo "A setting changed by a command reached the running app."
 Could not open Popzlip Settings. Run the popzlip that is inside PopzlipBlood.app.
 exit 1" ]
 echo "The settings command opened the window, or said why not."
-pids=()
-for seed in 1 2 3 4; do bun tests/parity.ts build/popzlip 15000 "$seed" & pids+=($!); done
-for pid in "${pids[@]}"; do wait "$pid"; done

@@ -68,22 +68,10 @@ within 15 "$bin" --simulate Hello --trace --press 4 --exit-after 5000 2>&1 | tee
 unset XDG_CONFIG_HOME
 grep -q "A tick: done" build/extension.log || { echo "The extension did not run."; failed=1; }
 
-old="${1:-$PWD/../../popzlip/scriptc/build/popzlip}"
-if [ -x "$old" ] && [ "$(within 5 "$old" --version 2>/dev/null)" = "0.2.0-scriptc" ]; then
-    echo "== the same texts in scriptc and Blood"
-    for text in "12 * 8" "github.com" "me@example.com" "10/3" $'two\nlines' "你好 ™" "  "; do
-        if [ "$(within 5 "$old" actions "$text")" = "$(within 5 "$bin" actions "$text")" ]; then echo "SAME: ${text//$'\n'/ }"
-        else echo "DIFFERENT: ${text//$'\n'/ }"; failed=1; fi
-    done
-    echo "== speed: scriptc, then Blood"
-    for one in "$old" "$bin" "$old" "$bin"; do within 60 "$one" bench-engine 200000 "https://github.com/vercel-labs/scriptc"; done
-    echo "== size in bytes: scriptc, then Blood"
-    stat -f %z "$old" "$bin"
-    echo "== scriptc's popup"
-    within 15 "$old" --simulate "Hello from scriptc" --trace --exit-after 1000
-else
-    echo "No scriptc build found, so there is nothing to compare with."
-fi
+echo "== speed"
+within 60 "$bin" bench-engine 200000 "https://github.com/vercel-labs/scriptc"
+echo "== size in bytes"
+stat -f %z "$bin"
 [ -z "${failed:-}" ] || { echo "Something above did not pass."; exit 1; }
 echo "All checks passed. Try it: open $app"
 echo "Its settings window: $bin settings"

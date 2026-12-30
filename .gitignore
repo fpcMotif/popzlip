@@ -1,8 +1,2 @@
-.zig-cache/
-zig-out/
-zig-pkg/
-*.dylib
-*.o
 .DS_Store
-*.xctest
 /tmp/
