@@ -41,9 +41,9 @@ pub fn Event.of(raw: [f64]) -> Event {
 /// A button in the popup. An extension is known by its place in the lists.
 priv enum Button { Own { act: Action }, Extra { extension: u64, offer: u64, choice: Choice }, Result { text: str, paste: bool }, Mark { ok: bool } }
 
-priv fn Daemon.label(d: Daemon, b: Button) -> str {
+priv fn Daemon.label(d: Daemon, b: Button, selected: str) -> str {
     match b {
-        .Own { act } => act.label()
+        .Own { act } => act.label(selected)
         .Extra { extension, offer, .. } => short(d.extensions[extension].offers[offer].title)
         .Result { text, .. } => if trimmed(text).is_empty() { "No result" } else { short(text) }
         .Mark { ok } => if ok { "✓" } else { "✗" }
@@ -116,7 +116,7 @@ priv fn Daemon.present(mut d: Daemon, text: str, x: f64, y: f64) needs { Mac, Ho
 
 priv fn Daemon.show(mut d: Daemon, text: str, move buttons: Vec<Button>, x: f64, y: f64) -> i32 needs { Mac } {
     if buttons.is_empty() { return 0 }
-    let labels = [d.label(b) for b in buttons]
+    let labels = [d.label(b, text) for b in buttons]
     let widths: Vec<f64> = []
     for l in labels { widths.push(Mac.text_width(std.bytes.of_str(l), FONT, false)) }
     let screen = Screen { w: Mac.screen_w(), h: Mac.screen_h(), menu_bar: Mac.menu_bar(), margin: 12.0 }

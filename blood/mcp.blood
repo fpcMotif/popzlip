@@ -42,8 +42,8 @@ priv fn Tool.schema(t: Tool) -> str {
 }
 
 pub fn Action.to_json(a: Action, text: str) -> str {
-    let payload = match a.kind { .OpenUrl | .Email => trimmed(text).to_owned(), .Calculate | .WordCount => a.label(), _ => "" }
-    "{\"id\":${quoted(a.kind.id())},\"label\":${quoted(a.label())},\"kind\":${quoted(a.kind.name())},\"payload\":${quoted(payload)}}"
+    let payload = match a.kind { .OpenUrl | .Email => trimmed(text).to_owned(), .Calculate | .WordCount => a.label(text), _ => "" }
+    "{\"id\":${quoted(a.kind.id())},\"label\":${quoted(a.label(text))},\"kind\":${quoted(a.kind.name())},\"payload\":${quoted(payload)}}"
 }
 
 priv fn find_action(text: str, id: str) -> Option<Action> {
@@ -68,7 +68,7 @@ priv fn call(name: str, args: Option<std.json.Value>, c: Config, started: f64) -
         }
         "popclip_list_actions" => {
             let parts: Vec<str> = []
-            for a in actions_for(text, true, kinds([])) { parts.push("${a.label()} (id: ${a.kind.id()})") }
+            for a in actions_for(text, true, kinds([])) { parts.push("${a.label(text)} (id: ${a.kind.id()})") }
             "Available actions: ${std.text.join(parts, ", ")}"
         }
         "popclip_append_clipboard" =>

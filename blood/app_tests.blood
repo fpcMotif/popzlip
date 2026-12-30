@@ -45,20 +45,34 @@ test "math" {
     for (text, want) in cases { assert evaluate(text) == .Some(want) }
     for text in ["just some text", "1 / 0", "(1 + 2", "1 + 2)", "1 +", "42", "", "1.2.3 + 1"] { assert evaluate(text).is_none() }
 }
-fn shown(text: str, kind: Kind) -> str { if actions_for(text, false, [kind]).get_cloned(0) is .Some(a) { a.label() } else { "" } }
+fn shown(text: str, kind: Kind) -> str { if actions_for(text, false, [kind]).get_cloned(0) is .Some(a) { a.label(text) } else { "" } }
 test "odd, long and deep calculations keep their answers" {
     let ones = std.text.repeat("1+", 100)
     let deep = "${std.text.repeat("(", 90)}2*3${std.text.repeat(")", 90)}"
     let cases: Vec<(str, str)> = [
-        ("5 -3", "= 2"), ("2 * -3", "= -6"), ("1 2 +", "= 3"), ("-5", "= -5"), ("2^3^2", "= 64"), ("1. + 1", "= 2"), ("3 % 0", "= NaN")
-        ("10 / 4", "= 2.5000"), ("1 / 3 - 1", "= -0.6667"), ("1 + 18446744073709551615", "= 18446744073709552000")
-        ("1 + 99999999999999999999", "= 100000000000000000000"), ("${ones}1", "= 101"), (deep, "= 6")
-        (". + 1", ""), ("1 -- 1", ""), ("(42)", ""), ("1 + ()", ""), ("${ones}x", ""), (ones, "")
+        ("5 -3", "= 2"), ("2 * -3", "= -6"), ("1 2 +", "= 3"), ("^ 2 3", "= 8"), ("-5", "= -5"), ("2^3^2", "= 64"), ("2 * 3 ^ 2", "= 18")
+        ("1. + 1", "= 2"), ("1.2.3 +", "= 1.5000"), ("\n 1 + 1 \n", "= 2"), ("3 % 0", "= NaN"), ("10 / 4", "= 2.5000"), ("1 / 3 - 1", "= -0.6667")
+        ("1 + 18446744073709551615", "= 18446744073709552000"), ("1 + 99999999999999999999", "= 100000000000000000000"), ("${ones}1", "= 101"), (deep, "= 6")
+        ("+", ""), ("-", ""), ("1 + -", ""), (". + 1", ""), ("1 -- 1", ""), ("2 x + 3", ""), ("(42)", ""), ("1 + ()", "")
+        (std.text.repeat("(", 65), ""), ("${ones}x", ""), (ones, "")
     ]
     for (text, want) in cases { assert shown(text, .Calculate) == want }
 }
-test "the word count shows words and characters" {
-    assert shown("  a few\nwords ", .WordCount) == "3w, 11c" && shown("x", .WordCount) == "1w, 1c"
+test "every button has its label" {
+    let all = std.text.join([a.label("github.com") for a in actions_for("github.com", true, kinds([]))], " ")
+    assert all == "Copy Cut >_ + Notes Drafts Claude Search Open Link Define UPPER lower Title **B** `code` 1w, 10c Paste"
+    assert shown("me@example.com", .Email) == "Email" && shown("  a few\nwords ", .WordCount) == "3w, 11c"
+    let json = [a.to_json(" 12 * 8") for a in actions_for(" 12 * 8", false, [.Calculate, .WordCount])]
+    assert json[0] == "{\"id\":\"calculate\",\"label\":\"= 96\",\"kind\":\"calculate\",\"payload\":\"= 96\"}"
+    assert json[1] == "{\"id\":\"word_count\",\"label\":\"3w, 6c\",\"kind\":\"word_count\",\"payload\":\"3w, 6c\"}"
+}
+test "Define takes one word of up to 30 characters, as JavaScript counts them" {
+    let cases: Vec<(str, u64)> = [("a", 30), ("é", 30), ("™", 30), ("😀", 15)]
+    for (letter, most) in cases {
+        assert shown(std.text.repeat(letter, most), .Dictionary) == "Define"
+        assert shown(std.text.repeat(letter, most + 1), .Dictionary) == ""
+    }
+    assert shown("two words", .Dictionary) == ""
 }
 test "results read like JavaScript numbers" {
     let cases: Vec<(f64, str)> = [
