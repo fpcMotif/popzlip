@@ -503,14 +503,6 @@ bool pz_panel_press(int32_t action_id) {
 }
 typedef void (*pz_action_cb)(int32_t action_id, void *ctx);
 
-static pz_action_cb g_guidance_dismiss_cb = NULL;
-static void *g_guidance_dismiss_ctx = NULL;
-
-void pz_set_guidance_dismiss_handler(pz_action_cb cb, void *ctx) {
-    g_guidance_dismiss_cb = cb;
-    g_guidance_dismiss_ctx = ctx;
-}
-
 static NSURL *pz_get_bundle_url(void) {
     NSBundle *bundle = [NSBundle mainBundle];
     NSURL *bundleURL = bundle.bundleURL;
@@ -671,9 +663,6 @@ void pz_guidance_panel_hide(void);
 @implementation PZGuidanceTarget
 - (void)guidanceDismiss:(id)sender {
     pz_guidance_panel_hide();
-    if (g_guidance_dismiss_cb) {
-        g_guidance_dismiss_cb(0, g_guidance_dismiss_ctx);
-    }
 }
 @end
 
