@@ -53,6 +53,14 @@ fn at_once(mut m: Model, mut r: ui.app.Runner<ui.app.Main, Msg>) needs { Popup, 
     assert std.perf.now_ns() - from < 1500000000
 }
 
+fn rests(mut m: Model, mut r: ui.app.Runner<ui.app.Main, Msg>) needs { Popup, std.sys.Env, std.sys.Fs, ui.WindowHost } {
+    calm(mut m, mut r)
+    r.set_idle_wait_ms(200)
+    let from = std.perf.now_ns()
+    turns(mut m, mut r, 1)
+    assert std.perf.now_ns() - from > 100000000
+}
+
 fn spot(mut r: ui.app.Runner<ui.app.Main, Msg>, path: str) -> ui.Rect {
     let at = ui.Rect.new(0.0, 0.0, 0.0, 0.0)
     if r.find_slot(ui.app.MAIN) is .Some(ix) && r.take_slot(ix) is .Some(slot) {
@@ -102,7 +110,7 @@ test "a box takes an input method at once, a menu stays at its trigger, and a ch
         defer r.close()
         calm(mut m, mut r)
         post(mut r, ui.engine.EV_RESIZE, 560 * 16, 1600 * 16)
-        calm(mut m, mut r)
+        rests(mut m, mut r)
         for by_key in [false, true] {
             tap(mut r, "$CONTENT/every.yaml/options/#1/input/edit")
             calm(mut m, mut r)
@@ -110,7 +118,7 @@ test "a box takes an input method at once, a menu stays at its trigger, and a ch
             if by_key { post(mut r, ui.engine.EV_KEY, 9) } else { tap(mut r, "$CONTENT/every.yaml/options/#2/area") }
             at_once(mut m, mut r)
             assert m.writing.is_some()
-            calm(mut m, mut r)
+            rests(mut m, mut r)
         }
         let select = "$CONTENT/every.yaml/options/#4/picker/field/control/action"
         tap(mut r, select)
