@@ -520,7 +520,7 @@ static NSURL *pz_get_bundle_url(void) {
         }
     }
     NSString *cwd = [[NSFileManager defaultManager] currentDirectoryPath];
-    NSString *buildApp = [cwd stringByAppendingPathComponent:@"build/PopzlipTS.app"];
+    NSString *buildApp = [cwd stringByAppendingPathComponent:@"build/PopzlipBlood.app"];
     if ([[NSFileManager defaultManager] fileExistsAtPath:buildApp]) {
         return [NSURL fileURLWithPath:buildApp];
     }
@@ -950,7 +950,7 @@ static void pz_settings_init_views(void) {
     icon.image = [[NSWorkspace sharedWorkspace] iconForFile:bundleURL.path] ?: [NSApp applicationIconImage];
     [content addSubview:icon];
 
-    NSTextField *title = [NSTextField labelWithString:@"Popzlip TS"];
+    NSTextField *title = [NSTextField labelWithString:@"Popzlip Blood"];
     title.frame = NSMakeRect(82, 354, 250, 22);
     title.font = [NSFont systemFontOfSize:17.0 weight:NSFontWeightBold];
     [content addSubview:title];
@@ -1056,7 +1056,7 @@ static void pz_settings_init_views(void) {
 
     [content addSubview:testBox];
 
-    NSTextField *ver = [NSTextField labelWithString:@"Popzlip TS v0.2.0"];
+    NSTextField *ver = [NSTextField labelWithString:@"Popzlip Blood v0.3.0"];
     ver.frame = NSMakeRect(24, 22, 140, 18);
     ver.font = [NSFont systemFontOfSize:11.0 weight:NSFontWeightRegular];
     ver.textColor = [NSColor tertiaryLabelColor];
@@ -1102,7 +1102,7 @@ void pz_status_item_create(void) {
 
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Popzlip"];
 
-    NSMenuItem *header = [[NSMenuItem alloc] initWithTitle:@"Popzlip TS (Active)" action:nil keyEquivalent:@""];
+    NSMenuItem *header = [[NSMenuItem alloc] initWithTitle:@"Popzlip Blood (Active)" action:nil keyEquivalent:@""];
     header.enabled = NO;
     [menu addItem:header];
 
