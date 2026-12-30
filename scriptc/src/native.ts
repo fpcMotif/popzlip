@@ -16,7 +16,7 @@ export declare function pzPbChangeCount(): number;
 export declare function pzPbRead(out: Uint8Array): number;
 export declare function pzPbWrite(text: string): void;
 export declare function pzPbSnapshot(): void;
-export declare function pzPbRestore(): void;
+export declare function pzPbRestoreIfUnchanged(expected: number): boolean;
 export declare function pzOpenUrl(url: string): boolean;
 export declare function pzRunAppleScript(source: string): boolean;
 export declare function pzRunShell(command: string): boolean;

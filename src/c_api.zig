@@ -49,14 +49,14 @@ export fn popclip_get_engine_allocated_bytes() usize {
 export fn popclip_get_action_id(index: c_int) ?[*:0]const u8 {
     if (index < 0 or @as(usize, @intCast(index)) >= g_actions.len) return null;
     const act = g_actions[@as(usize, @intCast(index))];
-    const null_terminated = g_allocator.dupeZ(u8, act.id) catch return null;
+    const null_terminated = g_allocator.dupeSentinel(u8, act.id, 0) catch return null;
     return null_terminated.ptr;
 }
 
 export fn popclip_get_action_label(index: c_int) ?[*:0]const u8 {
     if (index < 0 or @as(usize, @intCast(index)) >= g_actions.len) return null;
     const act = g_actions[@as(usize, @intCast(index))];
-    const null_terminated = g_allocator.dupeZ(u8, act.label) catch return null;
+    const null_terminated = g_allocator.dupeSentinel(u8, act.label, 0) catch return null;
     return null_terminated.ptr;
 }
 
@@ -70,7 +70,7 @@ export fn popclip_get_action_payload(index: c_int) ?[*:0]const u8 {
     if (index < 0 or @as(usize, @intCast(index)) >= g_actions.len) return null;
     const act = g_actions[@as(usize, @intCast(index))];
     if (act.payload) |p| {
-        const null_terminated = g_allocator.dupeZ(u8, p) catch return null;
+        const null_terminated = g_allocator.dupeSentinel(u8, p, 0) catch return null;
         return null_terminated.ptr;
     }
     return null;
