@@ -67,17 +67,6 @@ void pz_app_init(void) {
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
 }
 
-void pz_app_run(void) {
-    [NSApp run];
-}
-
-void pz_app_quit(void) {
-    [NSApp stop:nil];
-    NSEvent *wake = [NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0
-                                      timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0];
-    [NSApp postEvent:wake atStart:YES];
-}
-
 double pz_rss_bytes(void) {
     mach_task_basic_info_data_t info;
     mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
@@ -506,10 +495,6 @@ void pz_panel_hide(void) {
     [g_panel orderOut:nil];
 }
 
-bool pz_panel_visible(void) {
-    return g_panel.visible;
-}
-
 bool pz_panel_press(int32_t action_id) {
     NSButton *button = [g_panel_content viewWithTag:action_id];
     if (![button isKindOfClass:[NSButton class]]) return false;
@@ -520,33 +505,10 @@ typedef void (*pz_action_cb)(int32_t action_id, void *ctx);
 
 static pz_action_cb g_guidance_dismiss_cb = NULL;
 static void *g_guidance_dismiss_ctx = NULL;
-static pz_action_cb g_activation_cb = NULL;
-static void *g_activation_ctx = NULL;
 
 void pz_set_guidance_dismiss_handler(pz_action_cb cb, void *ctx) {
     g_guidance_dismiss_cb = cb;
     g_guidance_dismiss_ctx = ctx;
-}
-
-void pz_set_activation_handler(pz_action_cb cb, void *ctx) {
-    g_activation_cb = cb;
-    g_activation_ctx = ctx;
-    static BOOL registered = NO;
-    if (!registered) {
-        registered = YES;
-        [[NSNotificationCenter defaultCenter] addObserverForName:NSApplicationDidBecomeActiveNotification
-                                                          object:nil
-                                                           queue:[NSOperationQueue mainQueue]
-                                                      usingBlock:^(NSNotification *note) {
-            if (g_activation_cb) g_activation_cb(0, g_activation_ctx);
-        }];
-        [[[NSWorkspace sharedWorkspace] notificationCenter] addObserverForName:NSWorkspaceDidActivateApplicationNotification
-                                                                        object:nil
-                                                                         queue:[NSOperationQueue mainQueue]
-                                                                    usingBlock:^(NSNotification *note) {
-            if (g_activation_cb) g_activation_cb(0, g_activation_ctx);
-        }];
-    }
 }
 
 static NSURL *pz_get_bundle_url(void) {
@@ -579,20 +541,6 @@ static NSURL *pz_get_bundle_url(void) {
         return [NSURL fileURLWithPath:sysApp];
     }
     return bundleURL;
-}
-
-static pz_action_cb g_guidance_timer_cb = NULL;
-static void *g_guidance_timer_ctx = NULL;
-
-void pz_set_guidance_timer_handler(pz_action_cb cb, void *ctx) {
-    g_guidance_timer_cb = cb;
-    g_guidance_timer_ctx = ctx;
-}
-
-void pz_guidance_schedule(double delay_ms, int32_t timer_id) {
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay_ms * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
-        if (g_guidance_timer_cb) g_guidance_timer_cb(timer_id, g_guidance_timer_ctx);
-    });
 }
 
 bool pz_locate_settings_window(uint8_t *out, size_t cap) {
@@ -866,11 +814,6 @@ void pz_guidance_panel_show(double x, double y, double w, double h) {
     [g_guidance_panel orderFrontRegardless];
 }
 
-void pz_guidance_panel_set_frame(double x, double y, double w, double h, bool animate) {
-    if (!g_guidance_panel) return;
-    [g_guidance_panel setFrame:NSMakeRect(x, y, w, h) display:YES animate:(BOOL)animate];
-}
-
 void pz_settings_refresh_permission(void);
 
 void pz_guidance_panel_set_phase(int32_t phase) {
@@ -887,10 +830,6 @@ void pz_guidance_panel_set_phase(int32_t phase) {
 void pz_guidance_panel_hide(void) {
     if (!g_guidance_panel) return;
     [g_guidance_panel orderOut:nil];
-}
-
-bool pz_guidance_panel_visible(void) {
-    return g_guidance_panel != nil && g_guidance_panel.visible;
 }
 
 static pz_action_cb g_simulate_cb = NULL;
@@ -1152,16 +1091,6 @@ void pz_settings_show(void) {
     pz_settings_refresh_permission();
     [NSApp activateIgnoringOtherApps:YES];
     [g_settings_window makeKeyAndOrderFront:nil];
-}
-
-void pz_settings_hide(void) {
-    if (g_settings_window) {
-        [g_settings_window orderOut:nil];
-    }
-}
-
-bool pz_settings_visible(void) {
-    return g_settings_window != nil && g_settings_window.visible;
 }
 
 void pz_status_item_create(void) {
