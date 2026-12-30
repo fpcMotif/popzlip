@@ -5,7 +5,7 @@ namespace popzlip
     Terminal, Append, Notes, Drafts, Claude
 }
 
-@derive(Copy, Show) pub struct Action { pub kind: Kind, priv value: f64 = 0.0 }
+@derive(Copy, Show) pub struct Action { pub kind: Kind, priv value: f64 }
 
 pub fn Action.label(a: Action, text: str) -> str {
     match a.kind {
@@ -135,19 +135,19 @@ priv fn text_from(out: [u8; 48], at: u64) -> str { std.text.from_utf8_slice(out[
 pub fn actions_for(text: str, can_paste: bool, wanted: Vec<Kind>) -> Vec<Action> {
     let t: view str = trimmed(text)
     let gap: Option<bool> = .None
+    let sum: Option<f64> = if !t.is_empty() && !std.text.is_ascii_alpha(t.byte(0)) && wanted.contains(.Calculate) { evaluate(t) } else { .None }
     let out: Vec<Action> = Vec.with_capacity(wanted.len())
     for kind in wanted {
         if t.is_empty() && kind != .Paste { continue }
-        let act = Action { kind }
         let fits = match kind {
-            .OpenUrl => is_link(t, mut gap)
-            .Email => is_address(t, mut gap)
-            .Calculate => if evaluate(t) is .Some(value) { act.value = value; true } else { false }
+            .OpenUrl => sum is .None && is_link(t, mut gap)
+            .Email => sum is .None && is_address(t, mut gap)
+            .Calculate => sum is .Some(_)
             .Dictionary => !spaced(t, mut gap) && utf16_at_most(t, 30)
             .Paste => can_paste
             _ => true
         }
-        if fits { out.push(act) }
+        if fits { out.push(Action { kind, value: sum ?? 0.0 }) }
     }
     out
 }
