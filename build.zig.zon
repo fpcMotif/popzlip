@@ -2,11 +2,11 @@
     .name = .popzlip,
     .version = "0.1.0",
     .fingerprint = 0xd001817b1dc11267,
-    .minimum_zig_version = "0.18.0-dev.1385+f20d3fbca",
+    .minimum_zig_version = "0.18.0-dev.1936+475c4cee8",
     .dependencies = .{
         .nanoui = .{
-            .url = "git+https://github.com/fpcMotif/nanoui#329a595b83b2d9a2951c5706b57c8f891447c985",
-            .hash = "nanoui-0.14.13-we0KMd8WaQAauhCxb-UqOJQdF65_SJQVoHPUjGgK4gE6",
+            .url = "git+https://github.com/fpcMotif/nanoui#5a5474f7d6ff43134bc21d783e6a46e9749e38b1",
+            .hash = "nanoui-0.14.13-we0KMRoXaQAZE5AcweeN0w-F1DQ3oaYYpxOIpgPcHRSQ",
         },
     },
     .paths = .{ "build.zig", "build.zig.zon", "src", "bundle", "xctest" },
