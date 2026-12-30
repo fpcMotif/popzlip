@@ -26,30 +26,42 @@ priv fn save(t: Todo) needs { std.sys.Env, std.sys.Fs } fails { popzlip.Unusable
     }
 }
 
-priv fn Model.carry_out(mut m: Model, t: Todo, mut r: ui.app.Runner<ui.app.Main, Msg>) needs { popzlip.Mac, std.sys.Env, std.sys.Fs, ui.WindowHost } {
+service Popup {
+    fn access() -> popzlip.Access
+    fn tell_changed()
+    fn open_access()
+}
+
+layer RunningPopup: Popup needs { popzlip.Mac } {
+    fn access() -> popzlip.Access { popzlip.Access.of(popzlip.Mac.reported()) }
+    fn tell_changed() { popzlip.Mac.tell_changed() }
+    fn open_access() { let _ = popzlip.Mac.accessibility_settings() }
+}
+
+priv fn Model.carry_out(mut m: Model, t: Todo, mut r: ui.app.Runner<ui.app.Main, Msg>) needs { Popup, std.sys.Env, std.sys.Fs, ui.WindowHost } {
     match t {
-        .OpenAccess => { let _ = popzlip.Mac.accessibility_settings() }
+        .OpenAccess => Popup.open_access()
         .Copy { text } => { let _ = r.with_window(ui.app.MAIN) { mut sh => let _ = sh.clipboard_write(text) } }
         .Paste { file, id } => {
             let _ = r.with_window(ui.app.MAIN) { mut sh => if sh.clipboard_read() is .Some(text) { m.put(file, id, .Paste, text.replace("\r\n", "\n")) } }
         }
         _ => {
             let saved: Option<()> = try save(t)
-            if saved.is_some() { m.problem = ""; popzlip.Mac.tell_changed(); return }
+            if saved.is_some() { m.problem = ""; Popup.tell_changed(); return }
             m.stale = true
             m.problem = "Popzlip could not save this in ${if t is .SetTheme { .. } { popzlip.config_path() } else { popzlip.preferences_path() }}."
         }
     }
 }
 
-priv fn Model.settle(mut m: Model, mut r: ui.app.Runner<ui.app.Main, Msg>) needs { popzlip.Mac, std.sys.Env, std.sys.Fs, ui.WindowHost } {
+priv fn Model.settle(mut m: Model, mut r: ui.app.Runner<ui.app.Main, Msg>) needs { Popup, std.sys.Env, std.sys.Fs, ui.WindowHost } {
     while !m.todo.is_empty() {
         let todo = std.mem.take(mut m.todo)
         for t in todo { m.carry_out(t, mut r) }
         r.invalidate(ui.app.MAIN)
         r.wake_now()
     }
-    if m.stale { m.reload(read()); popzlip.Mac.tell_changed(); r.invalidate(ui.app.MAIN) }
+    if m.stale { m.reload(read()); Popup.tell_changed(); r.invalidate(ui.app.MAIN) }
 }
 
 priv fn window(m: Model, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
@@ -60,37 +72,43 @@ priv fn window(m: Model, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
     sh.on_change { info => Msg.Focus { on: info.focused } }
 }
 
+pub fn Model.turn(mut m: Model, mut r: ui.app.Runner<ui.app.Main, Msg>) -> bool needs { Popup, std.sys.Env, std.sys.Fs, ui.WindowHost } {
+    let open = r.next(mut m, window, { _id, s, mut v => ui.App.draw(s, mut v) }, { mut s, move msg, mut cmds => ui.App.on(mut s, msg, mut cmds) })
+    m.settle(mut r)
+    if !open { return false }
+    let access = Popup.access()
+    if access != m.access { m.access = access; r.invalidate(ui.app.MAIN) }
+    let was = m.writing.is_some()
+    let moved = false
+    let busy = false
+    if r.find_slot(ui.app.MAIN) is .Some(ix) && r.take_slot(ix) is .Some(slot) {
+        moved = m.follow(mut slot.session.scene)
+        busy = slot.session.has_work()
+        r.restore_slot(ix, move slot)
+    }
+    if moved { r.invalidate(ui.app.MAIN) }
+    if moved || busy && m.writing.is_some() { r.wake_now() }
+    if was || m.writing.is_some() {
+        let _ = r.with_window(ui.app.MAIN) { mut sh => let _ = sh.set_ime_cursor(if m.writing is .Some(w) { ui.ImeCursor.at(w.at, 0, 0) } else { sh.core.ime_cursor }) }
+    }
+    true
+}
+
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs } {
-    provide { ui.WindowHost, popzlip.Mac, Skin } {
-        let m = Model.new(read(), popzlip.Access.of(popzlip.Mac.reported()))
+    provide { ui.WindowHost, popzlip.Mac, RunningPopup, Skin } {
+        let m = Model.new(read(), Popup.access())
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
         defer r.close()
         r.set_idle_wait_ms(1000)
         let dressed = false
-        let writing = false
-        while r.next(mut m, window, { _id, s, mut v => ui.App.draw(s, mut v) }, { mut s, move msg, mut cmds => ui.App.on(mut s, msg, mut cmds) }) {
-            if !dressed && r.is_open(ui.app.MAIN) {
-                dressed = true
-                let metal = false
-                let _ = r.with_window(ui.app.MAIN) { mut sh => let _ = sh.set_dock_icon_visible(false); metal = dress(mut sh) }
-                m.metal = metal
-                r.invalidate(ui.app.MAIN)
-            }
-            let access = popzlip.Access.of(popzlip.Mac.reported())
-            if access != m.access { m.access = access; r.invalidate(ui.app.MAIN) }
-            m.settle(mut r)
-            let moved = false
-            if r.find_slot(ui.app.MAIN) is .Some(ix) && r.take_slot(ix) is .Some(slot) {
-                moved = m.follow(mut slot.session.scene)
-                r.restore_slot(ix, move slot)
-            }
-            if moved { r.invalidate(ui.app.MAIN); r.wake_now() }
-            if writing || m.writing.is_some() {
-                writing = m.writing.is_some()
-                let _ = r.with_window(ui.app.MAIN) { mut sh => let _ = sh.set_ime_cursor(if m.writing is .Some(now) { ui.ImeCursor.at(now.at, 0, 0) } else { sh.core.ime_cursor }) }
-            }
+        while m.turn(mut r) {
+            if dressed || !r.is_open(ui.app.MAIN) { continue }
+            dressed = true
+            let metal = false
+            let _ = r.with_window(ui.app.MAIN) { mut sh => let _ = sh.set_dock_icon_visible(false); metal = dress(mut sh) }
+            m.metal = metal
+            r.invalidate(ui.app.MAIN)
         }
-        m.settle(mut r)
     }
     0
 }

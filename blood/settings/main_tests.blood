@@ -6,10 +6,125 @@ options:
 - { identifier: mark, type: string, default value: hi }
 "
 
+const CONTENT: str = "root/window/list/scroll/content"
+
 fn marked(on: bool, move value: Option<str>) -> Vec<Todo> { [.SetOn { file: "a.yaml", on }, .SetOption { file: "a.yaml", id: "mark", value }] }
 
 fn saved(t: Todo) -> bool needs { std.sys.Env, std.sys.Fs } { let done: Option<()> = try save(t); done.is_some() }
 
+fn leave(path: str, text: str) needs { std.sys.Fs } { try { std.sys.write_text(path, text)? } catch { std.sys.IoError { .. } => assert false } }
+
+layer TestPopup: Popup needs { std.sys.Env, std.sys.Fs } {
+    fn access() -> popzlip.Access { if std.sys.Fs.exists("/waiting") ?? false { .Waiting } else { .Listening } }
+    fn tell_changed() { leave("/changed", std.sys.Fs.read_text(popzlip.preferences_path()) ?? "") }
+    fn open_access() { leave("/asked", "") }
+}
+
+fn on_disk() -> Model needs { std.sys.Env, std.sys.Env.TestControl, std.sys.Fs } {
+    std.sys.Env.TestControl.set("XDG_CONFIG_HOME", "/c")
+    try { std.sys.Fs.make_dir_all("/c/popzlip/extensions")? } catch { std.sys.IoError { .. } => assert false }
+    leave("/c/popzlip/extensions/every.yaml", EVERY)
+    Model.new(read(), .Listening)
+}
+
+fn turns(mut m: Model, mut r: ui.app.Runner<ui.app.Main, Msg>, n: u64) needs { Popup, std.sys.Env, std.sys.Fs, ui.WindowHost } {
+    for _ in 0..n { assert m.turn(mut r) }
+}
+
+fn post(mut r: ui.app.Runner<ui.app.Main, Msg>, kind: u32, a: i32 = 0, b: i32 = 0) needs { ui.WindowHost } {
+    let _ = r.with_window(ui.app.MAIN) { mut sh => assert sh.post_event(kind, 0, a, b) }
+}
+
+fn calm(mut m: Model, mut r: ui.app.Runner<ui.app.Main, Msg>) needs { Popup, std.sys.Env, std.sys.Fs, ui.WindowHost } {
+    r.set_idle_wait_ms(1)
+    let still: u64 = 0
+    while still < 3 {
+        turns(mut m, mut r, 1)
+        still += 1
+        let _ = r.with_window(ui.app.MAIN) { mut sh => if sh.core.last_present_flags & 1 != 0 { still = 0; assert sh.post_event(ui.engine.EV_TICK, 0, 0, 0) } }
+    }
+    r.set_idle_wait_ms(5000)
+}
+
+fn at_once(mut m: Model, mut r: ui.app.Runner<ui.app.Main, Msg>) needs { Popup, std.sys.Env, std.sys.Fs, ui.WindowHost } {
+    turns(mut m, mut r, 1)
+    let from = std.perf.now_ns()
+    turns(mut m, mut r, 1)
+    assert std.perf.now_ns() - from < 1500000000
+}
+
+fn spot(mut r: ui.app.Runner<ui.app.Main, Msg>, path: str) -> ui.Rect {
+    let at = ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+    if r.find_slot(ui.app.MAIN) is .Some(ix) && r.take_slot(ix) is .Some(slot) {
+        at = slot.session.scene.rect_of(hero.scene.id(path)) ?? at
+        r.restore_slot(ix, move slot)
+    }
+    assert at.w > 0.0
+    at
+}
+
+fn tap(mut r: ui.app.Runner<ui.app.Main, Msg>, path: str) needs { ui.WindowHost } {
+    let at = spot(mut r, path)
+    for kind in [ui.engine.EV_MOVE, ui.engine.EV_DOWN, ui.engine.EV_UP] { post(mut r, kind, ((at.x + at.w * 0.5) * 16.0).to_i32(), ((at.y + at.h * 0.5) * 16.0).to_i32()) }
+}
+
+test "a click is saved and popzlip is told, and after a failed save the window shows what is on the disk" {
+    provide { std.sys.MemFs, std.sys.Env.Test, ui.WindowHost, TestPopup } {
+        let m = on_disk()
+        let r = ui.app.Runner.open_headless<ui.app.Main, Msg>()
+        defer r.close()
+        r.set_idle_wait_ms(1)
+        turns(mut m, mut r, 2)
+        let path = popzlip.preferences_path()
+        tap(mut r, "$CONTENT/every.yaml/header/on/switch/action")
+        turns(mut m, mut r, 1)
+        assert !popzlip.chosen()?[0].on && std.sys.Fs.read_text("/changed")? == std.sys.Fs.read_text(path)?
+        leave(path, "{")
+        tap(mut r, "$CONTENT/every.yaml/header/on/switch/action")
+        turns(mut m, mut r, 1)
+        assert !m.loaded.readable && m.problem.contains(path)
+        leave(path, "{}")
+        post(mut r, ui.engine.EV_BLUR)
+        post(mut r, ui.engine.EV_FOCUS)
+        turns(mut m, mut r, 1)
+        assert m.loaded.readable && m.loaded.extensions[0].on && m.problem.is_empty()
+        leave("/waiting", "")
+        turns(mut m, mut r, 2)
+        tap(mut r, "$CONTENT/access/open/action")
+        turns(mut m, mut r, 1)
+        assert std.sys.Fs.exists("/asked")?
+    }
+}
+test "a box takes an input method at once, a menu stays at its trigger, and a choice made just before the window closes is saved" {
+    provide { std.sys.MemFs, std.sys.Env.Test, ui.WindowHost, TestPopup } {
+        let m = on_disk()
+        let r = ui.app.Runner.open_headless<ui.app.Main, Msg>()
+        defer r.close()
+        calm(mut m, mut r)
+        post(mut r, ui.engine.EV_RESIZE, 560 * 16, 1600 * 16)
+        calm(mut m, mut r)
+        for by_key in [false, true] {
+            tap(mut r, "$CONTENT/every.yaml/options/#1/input/edit")
+            calm(mut m, mut r)
+            assert m.writing.is_none()
+            if by_key { post(mut r, ui.engine.EV_KEY, 9) } else { tap(mut r, "$CONTENT/every.yaml/options/#2/area") }
+            at_once(mut m, mut r)
+            assert m.writing.is_some()
+            calm(mut m, mut r)
+        }
+        let select = "$CONTENT/every.yaml/options/#4/picker/field/control/action"
+        tap(mut r, select)
+        calm(mut m, mut r)
+        let before = spot(mut r, select)
+        post(mut r, ui.engine.EV_RESIZE, 760 * 16, 1600 * 16)
+        calm(mut m, mut r)
+        assert spot(mut r, select) != before && spot(mut r, "root/menu/field/control/action") == spot(mut r, select)
+        tap(mut r, "$ROWS/#1")
+        post(mut r, ui.engine.EV_QUIT)
+        assert !m.turn(mut r)
+        assert popzlip.chosen()?[0].fields[4].value == "de"
+    }
+}
 test "each change is saved where popzlip reads it, and a change back leaves nothing behind" {
     provide { std.sys.MemFs, std.sys.Env.Test } {
         std.sys.Env.TestControl.set("XDG_CONFIG_HOME", "/c")
