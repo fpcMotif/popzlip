@@ -1,4 +1,4 @@
-/// popzlip in Blood. The Mac code is the shim that scriptc already uses, with Liquid Glass behind the popup.
+/// popzlip in Blood. The Mac code is in native, beside a pretend Mac for tests on Linux.
 Package {
     name: "popzlip"
     version: "0.3.0"

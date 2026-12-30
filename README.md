@@ -1,115 +1,104 @@
 # popzlip
 
-**popzlip** is an ultra-lightweight, high-performance **PopClip** alternative written in **Zig** with **NanoUI** for macOS. It simulates the instant text-selection pill toolbar with <1ms latency, 5x–16x lower memory consumption than Swift/Electron alternatives, and native **Model Context Protocol (MCP)** server integration for AI coding agents.
+popzlip shows a small toolbar beside the text you select in any Mac app, so that you can save it, look it up or change it with one click. It works like [PopClip](https://www.popclip.app/), and it runs the PopClip extensions that need no JavaScript.
 
----
+This branch holds only the version written in [Blood](https://github.com/anomalyco/blood), a language that compiles to native programs. The Zig and TypeScript versions are on [the `main` branch](https://github.com/fpcMotif/popzlip/tree/main).
 
-## Acknowledgments & Thanks
+## Build it and start it
 
-popzlip is built on the shoulders of giants:
-- **[PopClip](https://www.popclip.app/)** by [Pilotmoon Software](https://pilotmoon.com/): The original brilliant macOS text selection action tool. Its seamless interaction and ergonomics are the gold standard we emulate.
-- **[Xpop](https://github.com/DongqiShen/Xpop)** by [Dongqi Shen](https://github.com/DongqiShen): An inspiring open-source Swift PopClip alternative demonstrating extension formats and accessibility grab strategies.
-- **[NanoUI](https://github.com/justrach/nanoui)** by [Justin Rachlin](https://github.com/justrach): A minimalist, GPU-accelerated immediate-mode native UI framework in Zig.
+You need a Mac with Apple silicon, macOS 15 or later, and Xcode's command line tools (`xcode-select --install`).
 
----
+1. Build the app. The script downloads Blood 0.0.25 if you do not have it, runs the tests, and shows the popup twice for a few seconds.
 
-## Key Features
+   ```bash
+   cd blood
+   ./check.sh
+   ```
 
-- **28px Floating Pill Geometry**: Exact 1:1 parity with PopClip's 28.0 px floating window height, horizontal centering, screen-margin clamping, and top-edge flipping.
-- **Core Action Suite**:
-  - `>_` **Terminal**: Run selected command or script in zsh / Terminal.
-  - `+` **Append to Clipboard**: Append highlighted text to current clipboard contents with a newline separator.
-  - 📝 **Notes**: Append selected text directly into Apple Notes.
-  - 🔗 **Open Link**: Contextual action when selected text is a URL.
-  - 🔍 **Search**: Web search via Google or custom search engine.
-  - 🧮 **Math Calculator**: Tokenizes and evaluates arithmetic expressions (`125 * 4 + 18` &rarr; `= 518`).
-  - 🔤 **Case Transforms**: UPPERCASE, lowercase, Title Case.
-  - 🖋️ **Markdown Formatting**: Bold (`**`), Italic (`*`), Inline Code (`` ` ``).
-  - 📖 **Dictionary / Define**: Word lookup via macOS Dictionary Services.
-  - 📊 **Word & Char Stats**: Live word and character counting.
-- **AI Agent Integration (Native MCP Server)**:
-  - Run `popzlip --mcp` to expose a standard JSON-RPC 2.0 Model Context Protocol server over `stdio`.
-  - Enables AI coding agents (Claude Code, Cursor, Devin, Windsurf) to read live user selections, inspect clipboard history, trigger actions, and show popups.
-- **Interactive CLI & Config**:
-  - `popzlip config get <key>` / `popzlip config set <key> <val>`
-  - `popzlip append "<text>"`
-  - `popzlip --simulate "<text>"`
-  - `popzlip --bench`
-- **Zero Overhead & Microsecond Speed**:
-  - Entire binary is a single self-contained executable.
-  - Zero helper daemon processes required.
-  - Zero garbage collection pauses.
+2. Open the app.
 
----
+   ```bash
+   open build/PopzlipBlood.app
+   ```
 
-## Memory & Performance Benchmark
+3. Turn on Accessibility access for it in System Settings, because macOS lets an app read selected text only with this permission. popzlip opens the right page, and it starts by itself once the permission is on.
 
-Measured against live running PopClip (PID 5958) on macOS:
+Now select some text with the mouse, by dragging or with a double click. The popup closes when you click somewhere else, scroll or press Escape.
 
-| Metric | Original PopClip (Swift / Cocoa) | popzlip (Zig + NanoUI) | Improvement |
-| :--- | :--- | :--- | :--- |
-| **Main Process RSS** | 35.17 MB | 2.89 MB (Engine) / 9.22 MB (Full GPU UI) | **~4x – 12x lower** |
-| **Helper Process RSS** | 12.34 MB (`PopClipEventMonitor`) | None (0 MB) | **Zero helper overhead** |
-| **Total Resident Memory** | **47.51 MB** | **9.22 MB** | **~5.1x lower memory** |
-| **Heap Allocation per Selection** | ~250 KB | 1.17 KB (1201 bytes) | **210x lower heap usage** |
-| **Selection to Popup Latency** | ~15 ms | < 1 ms | **15x faster** |
-| **Idle CPU** | 0.0% | 0.0% | Parity |
+The commands below use `popzlip` for the program inside the app, `build/PopzlipBlood.app/Contents/MacOS/popzlip`. `popzlip --help` lists all of them.
 
----
+## Choose the buttons
 
-## Building & Testing
+The popup shows `append`, `notes`, `drafts` and `claude`. This command picks other buttons and their order:
 
-### Prerequisites
-- macOS 13+ (Apple Silicon or Intel)
-- [Zig](https://ziglang.org/) (0.16.0 or compatible)
-- Xcode Command Line Tools (`xcrun`, `xctest`, `clang`)
-
-### Build
 ```bash
-# Build binary (zig-out/bin/popclip-zig) and dylib (zig-out/lib/libzigpopclip.dylib)
-zig build
-
-# Run unit tests
-zig test src/actions.zig
-zig test src/placement.zig
-zig test src/config.zig
-zig test src/mcp.zig
-zig test src/macos.zig
+popzlip config set popup_actions "copy,search,calculate"
 ```
 
-### Apple XCTest Verification Suite
-```bash
-# Build the XCTest bundle and run with Apple's test runner
-xcrun xctest xctest/PopClipZigTests.xctest
-```
+| Name | What the button does |
+| :--- | :--- |
+| `append` | Adds the text to the clipboard on a new line |
+| `notes` | Adds the text to the note "Popzlip Inbox" in Notes |
+| `drafts` | Saves the text in Drafts with the tag `popzlip` |
+| `claude` | Opens a new chat with the text in the Claude app |
+| `copy`, `cut` | Copy the text. `cut` does not remove it from where it is |
+| `search` | Searches the web for the text |
+| `open_url` | Opens a link |
+| `email` | Starts an email to an address |
+| `calculate` | Shows the result of a calculation such as `12 * 8`, and copies it when you click |
+| `dictionary` | Looks up one word in Dictionary |
+| `upper`, `lower`, `title` | Copy the text in UPPER, lower or Title case |
+| `md_bold`, `md_code` | Copy the text as bold or as code in Markdown |
+| `word_count` | Shows the number of words and of bytes |
+| `terminal` | Runs the text as a command in `zsh`, at once and without a window |
 
----
+`open_url`, `email`, `calculate` and `dictionary` appear only when the text fits. The name `paste` is accepted too, but its button does nothing.
 
-## AI Agent Integration (MCP)
+## Change the settings
 
-Add `popzlip` to your MCP settings (e.g. `claude_desktop_config.json`):
+"Settings…" in the menu bar, or `popzlip settings`, opens a window for the theme (dark, light or blood) and for your extensions. `popzlip config list` prints the other settings, and `popzlip config set` changes one. A running popzlip uses these changes at once. The file is `~/.config/popzlip/config.json`.
+
+## Add PopClip extensions
+
+Put `.popclipext` folders or snippet files in `~/.config/popzlip/extensions`, then open the settings window. There you can switch each extension on or off and fill in its options. Extensions run programs with your rights, so add only those you trust.
+
+popzlip runs extensions that use links, shell scripts, AppleScript, Mac services or key presses. [What works and what does not](blood/README.md#popclip-extensions) is in the notes for developers.
+
+## Use it from an AI agent
+
+`popzlip --mcp` runs a server for the Model Context Protocol (MCP), a standard way for AI agents to use tools. Add it to the settings of your agent, for example to `claude_desktop_config.json`:
 
 ```json
 {
   "mcpServers": {
     "popzlip": {
-      "command": "/path/to/popzlip",
+      "command": "/path/to/PopzlipBlood.app/Contents/MacOS/popzlip",
       "args": ["--mcp"]
     }
   }
 }
 ```
 
-Exposed MCP Tools:
-- `popclip_get_selection`: Read active highlighted selection & frontmost app.
-- `popclip_list_actions`: Inspect available actions for arbitrary text.
-- `popclip_trigger_action`: Execute an action (`copy`, `append`, `open_url`, `calculate`, etc.) on text.
-- `popclip_read_clipboard`: Read current clipboard content.
-- `popclip_append_clipboard`: Append text with newline to clipboard.
-- `popclip_get_stats`: Live process metrics (memory RSS, latency, status).
+| Tool | What it does |
+| :--- | :--- |
+| `popclip_get_selection` | Returns the text selected in the app in front |
+| `popclip_list_actions` | Lists the actions for a text |
+| `popclip_trigger_action` | Runs one action on a text |
+| `popclip_read_clipboard` | Returns the text on the clipboard |
+| `popclip_append_clipboard` | Adds a text to the clipboard on a new line |
+| `popclip_get_stats` | Returns the server's memory use and how long it has run |
 
----
+## Speed and size
 
-## License
+These numbers were measured on 29 and 30 December 2026, on one Mac with other work running.
 
-MIT License. See [LICENSE](LICENSE) for details.
+- **Mouse release to popup**: 3 to 5 ms, the medians of 4 rounds with 16 popups each. This holds for apps that tell macOS which text is selected. For the others, popzlip waits 45 ms and presses Copy. It then puts your clipboard back, unless something else has changed it in the meantime.
+- **Finding the actions for a text**: 34 to 97 ns for texts from one word to a sum of 15 numbers. A longer sum takes longer.
+- **Memory**: 15 MB while it waits. The settings window is a program of its own that uses 46 MB until you close it.
+- **Size**: 0.8 MB for the popup's program and 3.2 MB for the whole app.
+
+## License and thanks
+
+popzlip is under the [MIT license](LICENSE). [Third-party material](blood/THIRD_PARTY.md) names the works by others that the app contains.
+
+popzlip follows the popup and the extension format of [PopClip](https://www.popclip.app/) by [Pilotmoon Software](https://pilotmoon.com/). It also learned from [Xpop](https://github.com/DongqiShen/Xpop) by Dongqi Shen, an open-source alternative to PopClip written in Swift.

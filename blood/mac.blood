@@ -1,4 +1,4 @@
-/// The Mac, through the C functions of scriptc/native/shim.m and a small event queue in native/bridge.m.
+/// The Mac, through the C functions of native/shim.m and a small event queue in native/bridge.m.
 namespace popzlip
 
 pub extern service Mac {

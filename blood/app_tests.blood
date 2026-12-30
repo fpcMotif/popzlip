@@ -1,4 +1,4 @@
-/// The rules of scriptc's own tests, on a pretend desk whose memory is a few files in MemFs.
+/// What the actions, the popup, the settings and the MCP server must do, on a pretend desk whose memory is a few files in MemFs.
 namespace popzlip
 
 fn note(name: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text("/$name") ?? "" }

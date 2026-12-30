@@ -1,6 +1,6 @@
 namespace popzlip
 
-/// The white space that JavaScript's `trim` removes, so that both apps agree on text copied from anywhere.
+/// The white space that JavaScript's `trim` removes, so that this app and the TypeScript version agree on text copied from anywhere.
 priv fn is_space(c: u32) -> bool {
     (c >= 9 && c <= 13) || c == 32 || c == 0xA0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200A)
         || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000 || c == 0xFEFF

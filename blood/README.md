@@ -1,33 +1,43 @@
-# popzlip in Blood
+# popzlip in Blood: notes for developers
 
-A trial on Blood 0.0.22 of the whole selection popup: read the selection, show the pill, run the button.
+[The main README](../README.md) says what popzlip does and how to use it. This page is for people who want to change it. `workspace.blood` pins the version of Blood, 0.0.25.
 
-- `session.blood`: when the popup opens and closes. A press is `Released` or `Held { .. }`, so drags without a press cannot be counted.
-- `actions.blood`, `math.blood`, `popup.blood`, `config.blood`, `run.blood`, `mcp.blood`: the same rules as `scriptc/src`.
-- `daemon.blood`: one loop that takes an event and acts on it.
-- `native/bridge.m`: a queue and the glass on top of `scriptc/native/shim.m`, which is used unchanged. Blood never runs inside a Mac callback.
+## Where things are
 
-`./check.sh` tests, builds `build/PopzlipBlood.app`, shows the popup for a second and compares with the scriptc build. `tests/linux.sh` runs the app on a pretend Mac and compares it with `scriptc/src`.
+- `main.blood` reads the command line. `daemon.blood` is the running app: one loop that takes an event and acts on it.
+- `session.blood` decides when the popup opens and closes, and when a selection is read. A press is `Released` or `Held { .. }`, so drags without a press cannot be counted.
+- `actions.blood` and `math.blood` find the actions for a text, `run.blood` carries them out, and `popup.blood` lays out the buttons.
+- `config.blood` and `preferences.blood` read and save the settings. `mcp.blood` answers AI agents.
+- `tree.blood` reads the settings files of extensions, `extension.blood` decides what applies, and `launch.blood` runs it.
+- `settings/` is the settings window, a program of its own made from BloodHeroUI components. `look.blood` and `drop.blood` in that folder draw the Blood theme.
+- `mac.blood` names the C functions that the Blood code calls. `native/shim.m` talks to the Mac. `native/bridge.m` adds the event queue, the glass and the way to the settings window, and `native/program.h` runs programs beside the app. The Mac's callbacks only put events in the queue, so Blood never runs inside one.
+- `native/fake.c` is a pretend Mac for tests. It reads events from a file and writes down what the app does.
+
+## Test and build
+
+- `./check.sh` runs the tests, builds and signs `build/PopzlipBlood.app`, and shows the popup twice.
+- `blood test` runs only the tests.
+- `tests/linux.sh` runs the whole app on Linux with the pretend Mac, and compares what it does with the `.expected` files in `tests/`.
+
+`session_tests.blood` tries every order of presses, drags, releases, scrolls, Escape, timers and changed settings, up to twelve selections and popups. No order breaks a rule. It also builds seven mistakes into the session, one at a time, and finds each one.
 
 ## PopClip extensions
 
-Put `.popclipext` folders or snippet files in `~/.config/popzlip/extensions` and start the app again. Extensions run programs with your rights, so add only those you trust. `popzlip extensions` lists them and says why one cannot run.
+Put `.popclipext` folders or snippet files in `~/.config/popzlip/extensions`. popzlip reads them when it starts and each time the settings window comes to the front. `popzlip extensions` lists them and says why one cannot run. Extensions run programs with your rights, so add only those you trust.
 
-- Works: links, shell scripts in any language, AppleScripts, Mac services and key presses, with their options' default values, requirements, regex, app lists, and the steps before and after.
-- Does not work: JavaScript extensions, those that need the selection's formatting or the browser's address, submenus and Shortcuts. There is no window to change an extension's options, and buttons show names, not icons.
-- `tree.blood` reads the settings files, `extension.blood` decides what applies, `launch.blood` runs it, and `native/program.h` runs programs beside the app.
+- Works: links, shell scripts in any language, AppleScripts, Mac services and key presses, with their options, requirements, regex, app lists, and the steps before and after. The settings window saves the switches and options in `~/.config/popzlip/extensions.json`.
+- Does not work: JavaScript extensions, those that need the selection's formatting or the browser's address, submenus and Shortcuts. Secret options stay empty, and buttons show names, not icons.
 
-## The selection rules are checked in every order
+## Different from the TypeScript version
 
-`session_tests.blood` tries every order of presses, drags, releases, scrolls, Escape and timers, up to twelve selections and popups. No order breaks a rule. It also puts back three bugs that `scriptc/STATE_MACHINES.md` lists as fixed, and finds each one.
+The TypeScript version is in [`scriptc` on the `main` branch](https://github.com/fpcMotif/popzlip/tree/main/scriptc).
 
-## Different from scriptc
-
-- The popup is a Liquid Glass capsule on macOS 26, and a blurred one before that. scriptc draws a flat dark box.
-- The window that follows System Settings while you grant access is not ported. The app opens the settings window and starts by itself once access is on.
-- `settings` and `permissions` commands are not ported.
-- It runs PopClip extensions. scriptc can read the settings of one with `parseYamlExtension`, but nothing calls it.
+- The popup appears when you release the mouse, if the app tells macOS which text is selected. The TypeScript version waits 45 ms first.
+- The popup is a Liquid Glass capsule on macOS 26 and later, and a blurred one before that. The TypeScript version draws a flat box.
+- The settings window has the theme and the extensions, and a running app uses changed settings at once.
+- It runs PopClip extensions. The TypeScript version can read the settings of one with `parseYamlExtension`, but nothing calls it.
 - The popup closes before its button's action runs, so that keys an extension presses reach the app in front.
+- The panel that asks for Accessibility access does not follow the System Settings window, and there is no `permissions` command.
 - Very large powers can differ in the last digit, because the two languages round them differently.
-- The menu bar and settings window still say "Popzlip TS", because that text is in the shared shim.
-- Like scriptc, `+49 30` counts as math and gives `= 79`.
+
+Both versions take `+49 30` for a calculation and answer `= 79`.

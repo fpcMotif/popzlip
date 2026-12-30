@@ -3,7 +3,7 @@ namespace popzlip
 
 const FRAME: Rect = Rect { x: 200.0, y: 100.0, w: 160.0, h: 30.0 }
 
-/// Bugs that scriptc/STATE_MACHINES.md describes as fixed. The check must find each one when it is put back.
+/// Mistakes that the session could make. The check must find each one when it is put in.
 @derive(Copy, Eq) enum Bug { None, PopupPressSelects, ReleaseWithoutPressSelects, OldReadSurvivesPress, ClosedPopupReturns, ScrollForgetsRead, ChangeUnderPopup, ChangeForgotten }
 
 @derive(Copy, Eq, Hash, Show) enum Move { PressText, PressPopup, Drag, ReleaseHere, ReleaseFar, ReleaseDouble, ReleaseSeen, Scroll, Escape, Read, ReadEmpty, Act, Answer, Fade, Change }

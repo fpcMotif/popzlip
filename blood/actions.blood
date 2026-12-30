@@ -16,7 +16,7 @@ pub fn Action.label(a: Action, text: str) -> str {
     }
 }
 
-/// The name that scriptc uses for the kind, in JSON and in MCP calls.
+/// The kind's name in JSON and in MCP calls.
 pub fn Kind.name(k: Kind) -> str {
     match k {
         .Copy => "copy", .Cut => "cut", .Paste => "paste", .Search => "search", .OpenUrl => "open_url"
@@ -73,7 +73,7 @@ priv fn is_address(t: str, mut gap: Option<bool>) -> bool {
     dot > at + 1 && dot + 1 < n
 }
 
-/// Only ASCII letters change, as in both older versions.
+/// Only ASCII letters change, as in the Zig and TypeScript versions.
 pub fn title_case(text: str) -> str {
     let out = std.text.Builder.with_capacity(text.len())
     let start = true
@@ -131,7 +131,7 @@ priv fn text_from(out: [u8; 48], at: u64) -> str { std.text.from_utf8_slice(out[
     text_from(out, at)
 }
 
-/// The actions for a selection. `wanted` limits the work to those ids; empty means all of them.
+/// The actions in `wanted` that fit the selection, in the same order.
 pub fn actions_for(text: str, can_paste: bool, wanted: Vec<Kind>) -> Vec<Action> {
     let t: view str = trimmed(text)
     let gap: Option<bool> = .None

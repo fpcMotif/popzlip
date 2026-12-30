@@ -1,6 +1,7 @@
 // A pretend Mac for tests on Linux. It reads a script of events from $POPZLIP_FAKE and logs each call to stderr.
 // Script lines: down X Y | drag | up X Y CLICKS | scroll | key CODE | click N | simulate | wait MS | front PID |
-// app ID | tasks (waits for programs to end) | ax TEXT | copy TEXT | clip TEXT | grant. Time moves only on "wait" and on a sleep.
+// app ID | tasks (waits for programs to end) | ax TEXT | copy TEXT | clip TEXT | grant | access (logs what the app
+// reported) | changed | save FILE TEXT (in the settings folder). Time moves only on "wait" and on a sleep.
 #define _GNU_SOURCE
 #define PCRE2_CODE_UNIT_WIDTH 8
 #include <pcre2.h>

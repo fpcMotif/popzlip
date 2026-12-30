@@ -16,6 +16,7 @@ pub service Front {
     /// Saves the clipboard and presses Copy. False when Copy is not available.
     fn press_copy(app: i32) -> bool;
     fn clipboard_changes() -> i32;
+    /// Puts the saved clipboard back, if nothing has changed it since the count was `seen`.
     fn restore_clipboard(seen: i32);
     fn wait_ms(ms: f64);
 }
@@ -25,7 +26,7 @@ const COPY_POLLS: u64 = 25
 
 pub fn accessibility_text() -> str needs { Front } { if Front.app() is .Some(app) { Front.selected_text(app) } else { "" } }
 
-/// Asks the app for its selection. Apps that do not answer get a Copy, and the clipboard is put back.
+/// Asks the app for its selection. Apps that do not answer get a Copy, and the clipboard is put back unless something else has changed it.
 pub fn read_selection() -> str needs { Front, Desk } {
     let .Some(app) = Front.app() else { return "" }
     let direct = Front.selected_text(app)

@@ -1,5 +1,5 @@
 #!/bin/bash
-# The tests that need the pretend Mac: the whole app on scripted events, then the comparison with scriptc.
+# The tests that need the pretend Mac: the whole app on scripted events, compared with the .expected files beside this one.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [ "$(uname)" = Linux ] || { echo "This is for Linux. On a Mac, run ./check.sh."; exit 1; }

@@ -20,7 +20,7 @@ Options:
   --trace                          Print timing for each popup to stderr
   --exit-after <ms>                Quit after <ms> (for benchmarks)
   --press <n>                      Click popup button <n> after showing it (for tests)
-  --grab-delay <ms>                Wait <ms> after a selection before reading it (default 45)"
+  --grab-delay <ms>                Wait <ms> after a selection before reading it (default: read at once, and again after 45)"
 
 priv fn out(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
     let _ = std.sys.Stdio.write_out_or_broken_pipe(std.bytes.of_str("$text\n"))?
