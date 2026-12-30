@@ -1,9 +1,9 @@
 namespace popzlip
 
-priv fn rank(op: u8) -> u8 { match op { ')' | '+' | '-' => 1, '*' | '/' | '%' => 2, '^' => 3, _ => 0 } }
+@derive(Copy) priv struct Op { sign: u8 = '(', rank: u8 = 0 }
 
-priv fn apply(op: u8, a: f64, b: f64) -> Option<f64> {
-    .Some(match op {
+priv fn Op.apply(op: Op, a: f64, b: f64) -> Option<f64> {
+    .Some(match op.sign {
         '+' => a + b
         '-' => a - b
         '*' => a * b
@@ -19,46 +19,50 @@ priv fn in_number(c: u8) -> bool { std.text.is_ascii_digit(c) || c == '.' }
 
 @overflow(wrap) priv fn Number.read(text: [u8], from: u64) -> Option<Number> {
     let whole: u64 = 0
-    let end = from
+    let scale: f64 = if text[from] == '-' { -1.0 } else { 1.0 }
+    let end = if text[from] == '-' { from + 1 } else { from }
     while end < text.len() && std.text.is_ascii_digit(text[end]) { whole = whole * 10 + (text[end] - '0').to_u64(); end += 1 }
-    if end > from && end - from < 20 && (end == text.len() || text[end] != '.') { return .Some(Number { value: whole.to_f64(), end }) }
-    if end == from && text[end] == '-' { end += 1 }
-    let dot = false
-    while end < text.len() && in_number(text[end]) && !(dot && text[end] == '.') { dot = dot || text[end] == '.'; end += 1 }
+    if end < text.len() && text[end] == '.' {
+        end += 1
+        while end < text.len() && std.text.is_ascii_digit(text[end]) { whole = whole * 10 + (text[end] - '0').to_u64(); scale *= 10.0; end += 1 }
+    }
+    if whole > 0 && end - from < 17 { return .Some(Number { value: whole.to_f64() / scale, end }) }
     .Some(Number { value: std.num.parse_f64_bytes(text[from..end]) ?? return .None, end })
 }
 
-priv fn calculate(text: [u8], mut values: [f64], mut ops: [u8]) -> Option<f64> {
+priv fn calculate(text: [u8], mut values: [f64], mut ops: [Op]) -> Option<f64> {
     let count: u64 = 0
     let depth: u64 = 0
     let value: f64 = 0.0
-    let top: u8 = '('
+    let top = Op {}
     let has_op = false
     let want_value = true
     let i: u64 = 0
     while true {
         let c: u8 = if i < text.len() { text[i] } else { ')' }
-        if in_number(c) || c == '-' && want_value && i + 1 < text.len() && in_number(text[i + 1]) {
-            let n = Number.read(text, i)?
-            values[count] = value
-            count += 1
-            value = n.value
-            has_op = has_op || c == '-'
-            want_value = false
-            i = n.end
-            continue
+        let rank: u8 = match c {
+            ' ' | '\t' => { i += 1; continue }
+            '(' => 0
+            ')' | '+' => 1
+            '*' | '/' | '%' => 2
+            '^' => 3
+            '-' if !want_value || i + 1 >= text.len() || !in_number(text[i + 1]) => 1
+            _ => {
+                let n = Number.read(text, i)?
+                values[count] = value
+                count += 1
+                value = n.value
+                has_op = has_op || c == '-'
+                want_value = false
+                i = n.end
+                continue
+            }
         }
-        let level = rank(c)
-        if level == 0 && c != '(' {
-            if c != ' ' && c != '\t' { return .None }
-            i += 1
-            continue
-        }
-        while level > 0 && rank(top) >= level {
+        while rank > 0 && top.rank >= rank {
             if count < 2 { return .None }
             count -= 1
             depth -= 1
-            value = apply(top, values[count], value)?
+            value = top.apply(values[count], value)?
             top = ops[depth]
         }
         if i >= text.len() { break }
@@ -67,7 +71,7 @@ priv fn calculate(text: [u8], mut values: [f64], mut ops: [u8]) -> Option<f64> {
         if want_value {
             ops[depth] = top
             depth += 1
-            top = c
+            top = Op { sign: c, rank }
             has_op = has_op || c != '('
         } else {
             if depth == 0 { return .None }
@@ -84,12 +88,12 @@ pub fn evaluate(source: str) -> Option<f64> {
     if text.is_empty() || text[0] > '9' && text[0] != '^' { return .None }
     if text.len() <= 64 {
         let values: [f64; 64] = [0.0; 64]
-        let ops: [u8; 64] = [0; 64]
+        let ops: [Op; 64] = [Op {}; 64]
         return calculate(text, mut values, mut ops)
     }
-    for c in text { if !in_number(c) && rank(c) == 0 && c != '(' && c != ' ' && c != '\t' { return .None } }
+    for c in text { match c { ' ' | '\t' | '(' | ')' | '+' | '-' | '*' | '/' | '%' | '^' => {}, _ => if !in_number(c) { return .None } } }
     let values: Vec<f64> = Vec.filled(text.len(), 0.0)
-    let ops: Vec<u8> = Vec.filled(text.len(), 0)
+    let ops: Vec<Op> = Vec.filled(text.len(), Op {})
     calculate(text, mut values, mut ops)
 }
 

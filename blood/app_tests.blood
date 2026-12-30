@@ -34,13 +34,14 @@ fn ids(list: Vec<Action>) -> str { std.text.join([a.kind.id() for a in list], " 
 fn is_url(text: str) -> bool { !actions_for(text, false, [.OpenUrl]).is_empty() }
 
 test "links and emails" {
-    for t in ["https://github.com/justrach/nanoui", "www.google.com", "pilotmoon.com/popclip", " x.co\n"] { assert is_url(t) }
-    for t in ["hello world", "just plain text", ".com", "a.b"] { assert !is_url(t) }
+    for t in ["https://github.com/justrach/nanoui", "www.google.com", "pilotmoon.com/popclip", " x.co\n", "v1.2.ai"] { assert is_url(t) }
+    for t in ["hello world", "just plain text", ".com", "a.b", "end.", "A.Com", "1.5"] { assert !is_url(t) }
     assert is_email("support@pilotmoon.com") && !is_email("invalid@domain") && !is_email("not an email")
 }
 test "math" {
     let cases: Vec<(str, f64)> = [
         ("12 + 34 * 2", 80.0), ("(100 - 20) / 4", 20.0), ("2 ^ 10", 1024.0), ("-3 + 5", 2.0), (".5 * 4", 2.0), ("-7 % 3", 2.0)
+        ("0 * 5", 0.0), ("-.25 * 1", -0.25), ("0.1 + 0.2", 0.30000000000000004), ("19.99+4.50+3.25", 27.74), ("996691637.0078523 * 1", 996691637.0078523)
     ]
     for (text, want) in cases { assert evaluate(text) == .Some(want) }
     for text in ["just some text", "1 / 0", "(1 + 2", "1 + 2)", "1 +", "42", "", "1.2.3 + 1"] { assert evaluate(text).is_none() }
@@ -50,8 +51,8 @@ test "odd, long and deep calculations keep their answers" {
     let ones = std.text.repeat("1+", 100)
     let deep = "${std.text.repeat("(", 90)}2*3${std.text.repeat(")", 90)}"
     let cases: Vec<(str, str)> = [
-        ("5 -3", "= 2"), ("2 * -3", "= -6"), ("1 2 +", "= 3"), ("^ 2 3", "= 8"), ("-5", "= -5"), ("2^3^2", "= 64"), ("2 * 3 ^ 2", "= 18")
-        ("1. + 1", "= 2"), ("1.2.3 +", "= 1.5000"), ("\n 1 + 1 \n", "= 2"), ("3 % 0", "= NaN"), ("10 / 4", "= 2.5000"), ("1 / 3 - 1", "= -0.6667")
+        ("5 -3", "= 2"), ("2 * -3", "= -6"), ("1 2 +", "= 3"), ("^ 2 3", "= 8"), ("- 1 2", "= -1"), ("-5", "= -5"), ("2^3^2", "= 64"), ("2 * 3 ^ 2", "= 18")
+        ("1. + 1", "= 2"), ("1.2.3 +", "= 1.5000"), ("\n 1\t+ 1 \n", "= 2"), ("${ones}\t1", "= 101"), ("3 % 0", "= NaN"), ("10 / 4", "= 2.5000"), ("1 / 3 - 1", "= -0.6667")
         ("1 + 18446744073709551615", "= 18446744073709552000"), ("1 + 99999999999999999999", "= 100000000000000000000"), ("${ones}1", "= 101"), (deep, "= 6")
         ("+", ""), ("-", ""), ("1 + -", ""), (". + 1", ""), ("1 -- 1", ""), ("2 x + 3", ""), ("(42)", ""), ("1 + ()", "")
         (std.text.repeat("(", 65), ""), ("${ones}x", ""), (ones, "")

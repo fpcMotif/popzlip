@@ -56,8 +56,9 @@ priv fn is_link(t: str, mut gap: Option<bool>) -> bool {
     if dot == 0 { return false }
     while dot < n {
         let rest: view str = t[dot + 1..n]
-        if rest.starts_with("co") || rest.starts_with("org") || rest.starts_with("net") || rest.starts_with("io") || rest.starts_with("dev") || rest.starts_with("ai")
-            || rest.starts_with("app") || rest.starts_with("me") || rest.starts_with("edu") || rest.starts_with("gov") || rest.starts_with("cn") { return true }
+        if rest.len() > 1 && rest.byte(0) >= 'a' && (rest.starts_with("co") || rest.starts_with("org") || rest.starts_with("net") || rest.starts_with("io")
+            || rest.starts_with("dev") || rest.starts_with("ai") || rest.starts_with("app") || rest.starts_with("me") || rest.starts_with("edu")
+            || rest.starts_with("gov") || rest.starts_with("cn")) { return true }
         dot = std.bytes.find_byte(t, dot + 1, n, '.')
     }
     false
